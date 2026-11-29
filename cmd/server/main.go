@@ -9,6 +9,7 @@ import (
 	"ecommerce-go/internal/cart"
 	"ecommerce-go/internal/database"
 	"ecommerce-go/internal/orders"
+	"ecommerce-go/internal/payment"
 	"ecommerce-go/internal/products"
 	"ecommerce-go/internal/users"
 )
@@ -43,6 +44,7 @@ func main() {
 	orders.RegisterRoutes(mux, db)
 	products.RegisterRoutes(mux, db)
 	cart.RegisterRoutes(mux, db)
+	payment.RegisterRoutes(mux, db)
 	auth.RegisterPasswordResetRoutes(mux, db)
 	users.RegisterRoutes(mux, db)
 	auth.RegisterLogoutRoutes(mux, db)
