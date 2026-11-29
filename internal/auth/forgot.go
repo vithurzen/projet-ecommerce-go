@@ -10,9 +10,10 @@ import (
 	"log"
 	"net/http"
 	"net/mail"
-	"os"
 	"strings"
 	"time"
+
+	"ecommerce-go/internal/mailer"
 )
 
 type ForgotPasswordRequest struct {
@@ -107,10 +108,22 @@ func forgotPasswordHandler(db *sql.DB) http.HandlerFunc {
 			return
 		}
 
-		// Afficher le code seulement en développement local
-		if os.Getenv("APP_ENV") == "development" {
-			log.Printf("DEV - Reset pour %s : %s", email, code)
+		subject := "Reinitialisation de votre mot de passe"
+
+		body := "Bonjour,\n\n" +
+			"Vous avez demande la reinitialisation de votre mot de passe.\n\n" +
+			"Voici votre code : " + code + "\n\n" +
+			"Ce code est valable 15 minutes.\n\n" +
+			"Si vous n'etes pas a l'origine de cette demande, " +
+			"ignorez cet email."
+
+		if err := mailer.Send(email, subject, body); err != nil {
+			log.Printf("Erreur envoi email reset : %v", err)
+		} else {
+			log.Println("Email de reinitialisation accepte par SMTP")
 		}
+
+		resetRequestedResponse(w)
 
 		resetRequestedResponse(w)
 	}
