@@ -8,7 +8,7 @@ import (
 var ErrOrderNotFound = errors.New("commande introuvable")
 var ErrNoItems = errors.New("une commande doit contenir au moins un produit")
 
-func CreateOrder(db *sql.DB, userID int64, items []Item) (Order, error) {
+func CreateOrder(db *sql.DB, userID int64, status string, items []Item) (Order, error) {
 	if len(items) == 0 {
 		return Order{}, ErrNoItems
 	}
@@ -22,8 +22,8 @@ func CreateOrder(db *sql.DB, userID int64, items []Item) (Order, error) {
 	reference := newReference()
 
 	result, err := tx.Exec(
-		"INSERT INTO orders (reference, user_id) VALUES (?, ?)",
-		reference, userID,
+		"INSERT INTO orders (reference, user_id, status) VALUES (?, ?, ?)",
+		reference, userID, status,
 	)
 	if err != nil {
 		return Order{}, err
