@@ -3,7 +3,6 @@ package payment
 import (
 	"database/sql"
 	"errors"
-	"math/rand/v2"
 
 	"ecommerce-go/internal/cart"
 	"ecommerce-go/internal/orders"
@@ -34,7 +33,7 @@ func PayCart(db *sql.DB, userID int64, card Card) (Receipt, error) {
 
 	basketReference := userCart.Reference
 	if basketReference == "" {
-		basketReference = newBasketReference()
+		basketReference = cart.NewReference()
 	}
 
 	order, err := orders.CreateOrder(db, userID, orders.StatusPaid, toOrderItems(userCart.Items))
@@ -69,17 +68,6 @@ func emptyCart(db *sql.DB, cartID int64) error {
 		return err
 	}
 
-	_, err = db.Exec("UPDATE carts SET reference = ? WHERE id = ?", newBasketReference(), cartID)
+	_, err = db.Exec("UPDATE carts SET reference = ? WHERE id = ?", cart.NewReference(), cartID)
 	return err
-}
-
-func newBasketReference() string {
-	const characters = "0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ"
-
-	reference := "BSK-"
-	for range 6 {
-		reference += string(characters[rand.IntN(len(characters))])
-	}
-
-	return reference
 }

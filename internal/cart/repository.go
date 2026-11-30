@@ -42,12 +42,12 @@ func InitSchema(db *sql.DB) error {
 
 // CreateCart crée un panier vide ou renvoie le panier déjà associé à l'utilisateur.
 func CreateCart(db *sql.DB, userID int64) (Cart, error) {
-	cart := Cart{UserID: userID, Items: []CartItem{}}
+	cart := Cart{UserID: userID, Reference: NewReference(), Items: []CartItem{}}
 	err := db.QueryRow(`
-		INSERT INTO carts (user_id) VALUES (?)
+		INSERT INTO carts (user_id, reference) VALUES (?, ?)
 		ON CONFLICT(user_id) DO NOTHING
 		RETURNING id
-	`, userID).Scan(&cart.ID)
+	`, userID, cart.Reference).Scan(&cart.ID)
 	if errors.Is(err, sql.ErrNoRows) {
 		return GetCartByUserID(db, userID)
 	}
