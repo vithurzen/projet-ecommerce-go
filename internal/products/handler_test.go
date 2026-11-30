@@ -10,6 +10,8 @@ import (
 	"strings"
 	"testing"
 
+	"golang.org/x/crypto/bcrypt"
+
 	"ecommerce-go/internal/auth"
 	"ecommerce-go/internal/database"
 )
@@ -167,28 +169,80 @@ func postProductForTest(mux *http.ServeMux, token, body string) *httptest.Respon
 	return response
 }
 
-func loginForProductTest(t *testing.T, mux *http.ServeMux, db *sql.DB, role string) string {
+func loginForProductTest(
+	t *testing.T,
+	mux *http.ServeMux,
+	db *sql.DB,
+	role string,
+) string {
 	t.Helper()
+
+	// 1. Préparer l'utilisateur de test
 	email := role + "@example.com"
-	body := `{"email":"` + email + `","password":"test-password"}`
-	response := httptest.NewRecorder()
-	mux.ServeHTTP(response, httptest.NewRequest(http.MethodPost, "/api/auth/register", strings.NewReader(body)))
-	if response.Code != http.StatusCreated {
-		t.Fatalf("inscription : %d, %s", response.Code, response.Body)
-	}
-	if _, err := db.Exec("UPDATE users SET confirmed = 1, role = ? WHERE email = ?", role, email); err != nil {
+	password := "test-password"
+
+	// 2. Hacher le mot de passe
+	hash, err := bcrypt.GenerateFromPassword(
+		[]byte(password),
+		bcrypt.MinCost,
+	)
+	if err != nil {
 		t.Fatal(err)
 	}
-	response = httptest.NewRecorder()
-	mux.ServeHTTP(response, httptest.NewRequest(http.MethodPost, "/api/auth/login", strings.NewReader(body)))
+
+	// 3. Créer directement l'utilisateur dans SQLite
+	// Le compte est confirmé et possède le rôle demandé
+	_, err = db.Exec(`
+        INSERT INTO users
+            (email, password_hash, role, confirmed)
+        VALUES (?, ?, ?, 1)
+    `, email, string(hash), role)
+
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	// 4. Préparer la connexion
+	body := `{"email":"` + email +
+		`","password":"` + password + `"}`
+
+	request := httptest.NewRequest(
+		http.MethodPost,
+		"/api/auth/login",
+		strings.NewReader(body),
+	)
+
+	request.Header.Set(
+		"Content-Type",
+		"application/json",
+	)
+
+	// 5. Effectuer une vraie connexion HTTP
+	response := httptest.NewRecorder()
+	mux.ServeHTTP(response, request)
+
+	if response.Code != http.StatusOK {
+		t.Fatalf(
+			"connexion : %d, %s",
+			response.Code,
+			response.Body,
+		)
+	}
+
+	// 6. Récupérer le token
 	var session struct {
 		Token string `json:"token"`
 	}
-	if response.Code != http.StatusOK {
-		t.Fatalf("connexion : %d, %s", response.Code, response.Body)
+
+	if err := json.Unmarshal(
+		response.Body.Bytes(),
+		&session,
+	); err != nil || session.Token == "" {
+		t.Fatalf(
+			"jeton de connexion absent ou invalide : %v",
+			err,
+		)
 	}
-	if err := json.Unmarshal(response.Body.Bytes(), &session); err != nil || session.Token == "" {
-		t.Fatalf("jeton de connexion absent ou invalide : %v", err)
-	}
+
 	return session.Token
 }
