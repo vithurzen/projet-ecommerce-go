@@ -5,6 +5,7 @@ import (
 	"errors"
 	"path/filepath"
 	"slices"
+	"strings"
 	"testing"
 
 	"ecommerce-go/internal/database"
@@ -42,7 +43,7 @@ func TestCartLifecycle(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if created.ID <= 0 || created.UserID != userID {
+	if created.ID <= 0 || created.UserID != userID || !strings.HasPrefix(created.Reference, "BSK-") {
 		t.Fatalf("panier créé invalide : %+v", created)
 	}
 	assertCart(t, db, userID, created.ID, 0, []CartItem{})

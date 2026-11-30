@@ -1,6 +1,10 @@
 package cart
 
-import "ecommerce-go/internal/products"
+import (
+	"math/rand/v2"
+
+	"ecommerce-go/internal/products"
+)
 
 type Cart struct {
 	ID            int64      `json:"id,omitempty"`
@@ -13,4 +17,15 @@ type Cart struct {
 type CartItem struct {
 	Product  products.Product `json:"product"`
 	Quantity int64            `json:"quantity"`
+}
+
+func NewReference() string {
+	const characters = "0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ"
+
+	reference := "BSK-"
+	for range 6 {
+		reference += string(characters[rand.IntN(len(characters))])
+	}
+
+	return reference
 }
