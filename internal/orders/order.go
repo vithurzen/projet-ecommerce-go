@@ -30,6 +30,14 @@ type Order struct {
 	TotalTTC     float64 `json:"total_ttc"`
 }
 
+func isValidStatus(status string) bool {
+	switch status {
+	case StatusPending, StatusPaid, StatusShipping, StatusDelivered, StatusCancelled:
+		return true
+	}
+	return false
+}
+
 func newReference() string {
 	const characters = "0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ"
 
