@@ -10,6 +10,8 @@ import (
 	"strings"
 	"testing"
 
+	"golang.org/x/crypto/bcrypt"
+
 	"ecommerce-go/internal/auth"
 	"ecommerce-go/internal/database"
 	"ecommerce-go/internal/products"
@@ -147,19 +149,80 @@ func readCartForTest(t *testing.T, mux *http.ServeMux, path, token string, total
 	return cart
 }
 
-func loginForCartTest(t *testing.T, mux *http.ServeMux, db *sql.DB, email string) string {
+func loginForCartTest(
+	t *testing.T,
+	mux *http.ServeMux,
+	db *sql.DB,
+	email string,
+) string {
 	t.Helper()
-	body := fmt.Sprintf(`{"email":%q,"password":"test-password"}`, email)
-	cartRequest(t, mux, http.MethodPost, "/api/auth/register", "", body, http.StatusCreated)
-	if _, err := db.Exec("UPDATE users SET confirmed = 1 WHERE email = ?", email); err != nil {
-		t.Fatal(err)
-	}
-	response := cartRequest(t, mux, http.MethodPost, "/api/auth/login", "", body, http.StatusOK)
+
+	// 1. Créer un utilisateur confirmé directement en SQLite
+	createConfirmedCartTestUser(
+		t,
+		db,
+		email,
+		"test-password",
+	)
+
+	// 2. Préparer la connexion
+	body := fmt.Sprintf(
+		`{"email":%q,"password":"test-password"}`,
+		email,
+	)
+
+	// 3. Se connecter pour récupérer un vrai token
+	response := cartRequest(
+		t,
+		mux,
+		http.MethodPost,
+		"/api/auth/login",
+		"",
+		body,
+		http.StatusOK,
+	)
+
+	// 4. Lire le token
 	var session struct {
 		Token string `json:"token"`
 	}
-	if err := json.Unmarshal(response.Body.Bytes(), &session); err != nil || session.Token == "" {
-		t.Fatalf("jeton de connexion absent ou invalide : %v", err)
+
+	if err := json.Unmarshal(
+		response.Body.Bytes(),
+		&session,
+	); err != nil || session.Token == "" {
+		t.Fatalf(
+			"jeton de connexion absent ou invalide : %v",
+			err,
+		)
 	}
+
 	return session.Token
+}
+
+func createConfirmedCartTestUser(
+	t *testing.T,
+	db *sql.DB,
+	email string,
+	password string,
+) {
+	t.Helper()
+
+	hash, err := bcrypt.GenerateFromPassword(
+		[]byte(password),
+		bcrypt.MinCost,
+	)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	_, err = db.Exec(`
+		INSERT INTO users
+			(email, password_hash, role, confirmed)
+		VALUES (?, ?, 'client', 1)
+	`, email, string(hash))
+
+	if err != nil {
+		t.Fatal(err)
+	}
 }
