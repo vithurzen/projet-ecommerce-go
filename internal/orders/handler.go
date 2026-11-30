@@ -24,6 +24,10 @@ func RegisterRoutes(mux *http.ServeMux, db *sql.DB) {
 		"GET /api/users/{userID}/orders/{reference}",
 		auth.RequireAuth(db, getOrderHandler(db)),
 	)
+
+	mux.Handle("GET /api/admin/orders", auth.RequireAdmin(db, adminListOrdersHandler(db)))
+	mux.Handle("POST /api/admin/orders", auth.RequireAdmin(db, adminCreateOrderHandler(db)))
+	mux.Handle("PATCH /api/admin/orders/{reference}", auth.RequireAdmin(db, adminUpdateStatusHandler(db)))
 }
 
 // Vérifier que l'utilisateur demande ses propres commandes
