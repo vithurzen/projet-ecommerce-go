@@ -12,6 +12,14 @@ import (
 
 // Envoyer un email texte avec SMTP
 func Send(to, subject, body string) error {
+	return send(to, subject, body, false)
+}
+
+func SendWithAppCopy(to, subject, body string) error {
+	return send(to, subject, body, true)
+}
+
+func send(to, subject, body string, withAppCopy bool) error {
 
 	// 1. Lire la configuration
 	host := os.Getenv("SMTP_HOST")
@@ -64,11 +72,16 @@ func Send(to, subject, body string) error {
 	// 5. Envoyer l'email
 	address := net.JoinHostPort(host, port)
 
+	recipients := []string{to}
+	if withAppCopy {
+		recipients = append(recipients, from)
+	}
+
 	err := smtp.SendMail(
 		address,
 		auth,
 		from,
-		[]string{to},
+		recipients,
 		[]byte(message),
 	)
 

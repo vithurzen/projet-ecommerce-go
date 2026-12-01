@@ -119,6 +119,8 @@ func adminUpdateStatusHandler(db *sql.DB) http.HandlerFunc {
 			return
 		}
 
+		SendOrderEmail(db, order, "Mise à jour de votre commande "+order.Reference)
+
 		w.Header().Set("Content-Type", "application/json")
 		json.NewEncoder(w).Encode(order)
 	}
