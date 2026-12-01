@@ -7,6 +7,7 @@ import (
 	"net/http"
 
 	"ecommerce-go/internal/auth"
+	"ecommerce-go/internal/orders"
 )
 
 func RegisterRoutes(mux *http.ServeMux, db *sql.DB) {
@@ -32,6 +33,8 @@ func payCartHandler(db *sql.DB) http.HandlerFunc {
 			writePaymentError(w, err)
 			return
 		}
+
+		orders.SendOrderEmail(db, receipt.Order, "Confirmation de votre commande "+receipt.Order.Reference)
 
 		w.Header().Set("Content-Type", "application/json")
 		w.WriteHeader(http.StatusCreated)
