@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"strings"
 
+	"charm.land/huh/v2"
 	"charm.land/lipgloss/v2"
 )
 
@@ -80,6 +81,38 @@ const logo = `  ▄▄█████▄▄
 // Logo affiche le logo et un sous-titre discret.
 func Logo(subtitle string) string {
 	return logoStyle.Render(logo) + "  " + mutedStyle.Render("// "+subtitle)
+}
+
+// formTheme applique la palette aux formulaires Huh.
+func formTheme(isDark bool) *huh.Styles {
+	t := huh.ThemeBase(isDark)
+
+	t.Focused.Base = t.Focused.Base.BorderStyle(lipgloss.NormalBorder()).BorderForeground(colorAccentDim)
+	t.Focused.Title = t.Focused.Title.Foreground(colorAccent).Bold(true)
+	t.Focused.Description = t.Focused.Description.Foreground(colorMuted)
+	t.Focused.ErrorIndicator = t.Focused.ErrorIndicator.Foreground(colorError)
+	t.Focused.ErrorMessage = t.Focused.ErrorMessage.Foreground(colorError)
+	t.Focused.SelectSelector = lipgloss.NewStyle().Foreground(colorAccent).SetString("> ")
+	t.Focused.Option = t.Focused.Option.Foreground(colorText)
+	t.Focused.SelectedOption = t.Focused.SelectedOption.Foreground(colorAccent)
+	t.Focused.FocusedButton = t.Focused.FocusedButton.Foreground(colorBackground).Background(colorAccent).Bold(true)
+	t.Focused.BlurredButton = t.Focused.BlurredButton.Foreground(colorMuted).Background(colorSelected)
+	t.Focused.Next = t.Focused.FocusedButton
+	t.Focused.TextInput.Cursor = t.Focused.TextInput.Cursor.Foreground(colorAccent)
+	t.Focused.TextInput.Prompt = t.Focused.TextInput.Prompt.Foreground(colorAccent)
+	t.Focused.TextInput.Text = t.Focused.TextInput.Text.Foreground(colorText)
+	t.Focused.TextInput.Placeholder = t.Focused.TextInput.Placeholder.Foreground(colorMuted)
+
+	// Champs inactifs : même style, en plus discret
+	t.Blurred = t.Focused
+	t.Blurred.Base = t.Focused.Base.BorderStyle(lipgloss.HiddenBorder())
+	t.Blurred.Title = t.Focused.Title.Foreground(colorMuted).Bold(false)
+	t.Blurred.TextInput.Prompt = t.Focused.TextInput.Prompt.Foreground(colorMuted)
+
+	t.Help.ShortKey = t.Help.ShortKey.Foreground(colorAccentDim)
+	t.Help.ShortDesc = t.Help.ShortDesc.Foreground(colorMuted)
+	t.Help.ShortSeparator = t.Help.ShortSeparator.Foreground(colorBorder)
+	return t
 }
 
 // Title affiche un titre de section : // PRODUITS
