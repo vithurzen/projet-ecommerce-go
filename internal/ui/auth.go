@@ -14,13 +14,21 @@ func authMenu(s *session) screen {
 	var choice string
 
 	build := func() *huh.Form {
+		options := []huh.Option[string]{huh.NewOption("Se connecter", "login")}
+
+		// Seuls les clients peuvent créer leur compte
+		if !s.admin {
+			options = append(options,
+				huh.NewOption("Créer un compte", "register"),
+				huh.NewOption("Confirmer un compte", "confirm"),
+			)
+		}
+		options = append(options, huh.NewOption("Quitter", "quit"))
+
 		return huh.NewForm(huh.NewGroup(
 			huh.NewSelect[string]().
 				Title("Que voulez-vous faire ?").
-				Options(
-					huh.NewOption("Se connecter", "login"),
-					huh.NewOption("Quitter", "quit"),
-				).
+				Options(options...).
 				Value(&choice),
 		))
 	}
@@ -29,6 +37,10 @@ func authMenu(s *session) screen {
 		switch choice {
 		case "login":
 			return result{next: loginScreen(s)}
+		case "register":
+			return result{next: registerScreen(s)}
+		case "confirm":
+			return result{next: confirmScreen(s, "")}
 		default:
 			return result{quit: true}
 		}
@@ -73,6 +85,61 @@ func loginScreen(s *session) screen {
 	return f
 }
 
+// registerScreen : création d'un compte client.
+func registerScreen(s *session) screen {
+	var email, password, again string
+
+	build := func() *huh.Form {
+		return huh.NewForm(huh.NewGroup(
+			huh.NewInput().Title("Email").Value(&email).Validate(required),
+			huh.NewInput().Title("Mot de passe").Description("8 à 72 caractères").
+				Value(&password).EchoMode(huh.EchoModePassword).Validate(validPassword),
+			huh.NewInput().Title("Confirmer le mot de passe").Value(&again).
+				EchoMode(huh.EchoModePassword).Validate(func(v string) error {
+				if v != password {
+					return errors.New("les mots de passe sont différents")
+				}
+				return nil
+			}),
+		))
+	}
+
+	action := func() result {
+		email = strings.TrimSpace(email)
+		if err := s.client.Register(email, password); err != nil {
+			return result{err: err}
+		}
+		return result{next: confirmScreen(s, email), info: "code de confirmation envoyé par email"}
+	}
+
+	f := newFormScreen(s, "inscription", build, action)
+	f.back = func() screen { return authMenu(s) }
+	return f
+}
+
+// confirmScreen : confirmation du compte avec le code reçu par email.
+func confirmScreen(s *session, email string) screen {
+	var code string
+
+	build := func() *huh.Form {
+		return huh.NewForm(huh.NewGroup(
+			huh.NewInput().Title("Email").Value(&email).Validate(required),
+			huh.NewInput().Title("Code reçu par email").Value(&code).Validate(required),
+		))
+	}
+
+	action := func() result {
+		if err := s.client.Confirm(strings.TrimSpace(email), strings.TrimSpace(code)); err != nil {
+			return result{err: err}
+		}
+		return result{next: loginScreen(s), info: "compte confirmé, vous pouvez vous connecter"}
+	}
+
+	f := newFormScreen(s, "confirmation", build, action)
+	f.back = func() screen { return authMenu(s) }
+	return f
+}
+
 // homeScreen est le menu principal une fois connecté.
 func homeScreen(s *session) screen {
 	var choice string
@@ -100,6 +167,14 @@ func homeScreen(s *session) screen {
 	}
 
 	return newFormScreen(s, "accueil", build, action)
+}
+
+// validPassword vérifie la longueur demandée par l'API.
+func validPassword(value string) error {
+	if len(value) < 8 || len(value) > 72 {
+		return errors.New("entre 8 et 72 caractères")
+	}
+	return nil
 }
 
 // required refuse un champ vide.
