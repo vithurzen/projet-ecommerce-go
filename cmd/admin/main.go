@@ -1,7 +1,15 @@
 package main
 
-import "fmt"
+import (
+	"log"
+
+	tea "charm.land/bubbletea/v2"
+
+	"ecommerce-go/internal/ui"
+)
 
 func main() {
-	fmt.Println("Application administrateur")
+	if _, err := tea.NewProgram(ui.NewAdminApp()).Run(); err != nil {
+		log.Fatal(err)
+	}
 }

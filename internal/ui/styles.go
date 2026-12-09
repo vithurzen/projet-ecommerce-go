@@ -4,13 +4,13 @@ import (
 	"fmt"
 	"strings"
 
+	"charm.land/huh/v2"
 	"charm.land/lipgloss/v2"
 )
 
 // Palette du thème sombre.
 var (
 	colorBackground = lipgloss.Color("#0A0C0A")
-	colorPanel      = lipgloss.Color("#121612")
 	colorSelected   = lipgloss.Color("#1A221A")
 	colorText       = lipgloss.Color("#C8D3C8")
 	colorMuted      = lipgloss.Color("#5F6B5F")
@@ -21,54 +21,39 @@ var (
 	colorWarning    = lipgloss.Color("#E0B341")
 )
 
+// Largeur du panneau central (bordures comprises).
+const panelWidth = 56
+
 // Styles partagés par tous les écrans.
 var (
-	// Fond de toute l'application
-	appStyle = lipgloss.NewStyle().
-			Background(colorBackground).
-			Foreground(colorText).
-			Padding(1, 2)
-
-	// Logo en haut de l'écran
-	logoStyle = lipgloss.NewStyle().
-			Foreground(colorAccent).
-			Bold(true)
-
-	// Titre de section : // PRODUITS
-	titleStyle = lipgloss.NewStyle().
-			Foreground(colorAccent).
-			Bold(true).
-			MarginBottom(1)
-
 	textStyle   = lipgloss.NewStyle().Foreground(colorText)
 	mutedStyle  = lipgloss.NewStyle().Foreground(colorMuted)
+	borderStyle = lipgloss.NewStyle().Foreground(colorBorder)
 	accentStyle = lipgloss.NewStyle().Foreground(colorAccent)
 	errorStyle  = lipgloss.NewStyle().Foreground(colorError)
-	okStyle     = lipgloss.NewStyle().Foreground(colorAccent)
 
-	// Panneau inactif
+	// Titre intégré dans la bordure du panneau
+	panelTitleStyle = lipgloss.NewStyle().Foreground(colorAccent).Bold(true)
+
+	// Corps du panneau (la bordure du haut est dessinée à la main)
 	panelStyle = lipgloss.NewStyle().
-			Background(colorPanel).
 			Border(lipgloss.NormalBorder()).
+			BorderTop(false).
 			BorderForeground(colorBorder).
-			Padding(0, 1)
+			Padding(1, 2).
+			Width(panelWidth)
 
-	// Panneau actif (bordure verte)
-	activePanelStyle = panelStyle.
-				BorderForeground(colorAccentDim)
+	// Raccourcis clavier de la barre d'état
+	keyStyle  = lipgloss.NewStyle().Foreground(colorAccentDim).Bold(true)
+	descStyle = lipgloss.NewStyle().Foreground(colorMuted)
 
-	// Ligne sélectionnée dans une liste
-	selectedStyle = lipgloss.NewStyle().
-			Background(colorSelected).
-			Foreground(colorAccent).
-			Bold(true)
-
-	// Barre d'état en bas de l'écran
-	statusBarStyle = lipgloss.NewStyle().
-			Foreground(colorMuted).
-			Border(lipgloss.NormalBorder(), true, false, false, false).
-			BorderForeground(colorBorder).
-			MarginTop(1)
+	// Badge du rôle : CLIENT en vert, ADMIN en rouge
+	clientBadgeStyle = lipgloss.NewStyle().
+				Foreground(colorBackground).
+				Background(colorAccentDim).
+				Bold(true).
+				Padding(0, 1)
+	adminBadgeStyle = clientBadgeStyle.Background(colorError)
 )
 
 const logo = `  ▄▄█████▄▄
@@ -77,14 +62,62 @@ const logo = `  ▄▄█████▄▄
   ▀███▄███▀
    █▀█▀█▀█`
 
-// Logo affiche le logo et un sous-titre discret.
-func Logo(subtitle string) string {
-	return logoStyle.Render(logo) + "  " + mutedStyle.Render("// "+subtitle)
+// Logo affiche la tête de mort avec un dégradé vert, du néon au sombre.
+func Logo() string {
+	lines := strings.Split(logo, "\n")
+	colors := lipgloss.Blend1D(len(lines), colorAccent, colorAccentDim)
+
+	for i, line := range lines {
+		lines[i] = lipgloss.NewStyle().Foreground(colors[i]).Bold(true).Render(line)
+	}
+
+	// Render donne la même largeur à toutes les lignes, pour bien centrer le logo
+	return lipgloss.NewStyle().Render(strings.Join(lines, "\n"))
 }
 
-// Title affiche un titre de section : // PRODUITS
-func Title(text string) string {
-	return titleStyle.Render("// " + strings.ToUpper(text))
+// Panel encadre un contenu avec son titre dans la bordure :
+// ┌─ CONNEXION ──────────┐
+func Panel(title, content string) string {
+	body := panelStyle.Render(content)
+	width := lipgloss.Width(body)
+
+	label := " " + strings.ToUpper(title) + " "
+	line := max(width-3-lipgloss.Width(label), 0)
+
+	top := borderStyle.Render("┌─") +
+		panelTitleStyle.Render(label) +
+		borderStyle.Render(strings.Repeat("─", line)+"┐")
+
+	return top + "\n" + body
+}
+
+// formTheme applique la palette aux formulaires Huh.
+func formTheme(isDark bool) *huh.Styles {
+	t := huh.ThemeBase(isDark)
+
+	t.Focused.Base = t.Focused.Base.BorderStyle(lipgloss.NormalBorder()).BorderForeground(colorAccentDim)
+	t.Focused.Title = t.Focused.Title.Foreground(colorAccent).Bold(true)
+	t.Focused.Description = t.Focused.Description.Foreground(colorMuted)
+	t.Focused.ErrorIndicator = t.Focused.ErrorIndicator.Foreground(colorError)
+	t.Focused.ErrorMessage = t.Focused.ErrorMessage.Foreground(colorError)
+	t.Focused.SelectSelector = lipgloss.NewStyle().Foreground(colorAccent).SetString("▸ ")
+	t.Focused.Option = t.Focused.Option.Foreground(colorText)
+	t.Focused.SelectedOption = t.Focused.SelectedOption.Foreground(colorAccent)
+	t.Focused.FocusedButton = t.Focused.FocusedButton.Foreground(colorBackground).Background(colorAccent).Bold(true)
+	t.Focused.BlurredButton = t.Focused.BlurredButton.Foreground(colorMuted).Background(colorSelected)
+	t.Focused.Next = t.Focused.FocusedButton
+	t.Focused.TextInput.Cursor = t.Focused.TextInput.Cursor.Foreground(colorAccent)
+	t.Focused.TextInput.Prompt = lipgloss.NewStyle().Foreground(colorAccent).SetString("› ")
+	t.Focused.TextInput.Text = t.Focused.TextInput.Text.Foreground(colorText)
+	t.Focused.TextInput.Placeholder = t.Focused.TextInput.Placeholder.Foreground(colorMuted)
+
+	// Champs inactifs : même style, en plus discret
+	t.Blurred = t.Focused
+	t.Blurred.Base = t.Focused.Base.BorderStyle(lipgloss.HiddenBorder())
+	t.Blurred.Title = t.Focused.Title.Foreground(colorMuted).Bold(false)
+	t.Blurred.SelectSelector = lipgloss.NewStyle().SetString("  ")
+	t.Blurred.TextInput.Prompt = t.Focused.TextInput.Prompt.Foreground(colorBorder)
+	return t
 }
 
 // Price formate des centimes : 3000 -> "30,00 €"
