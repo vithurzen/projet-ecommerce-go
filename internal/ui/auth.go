@@ -23,7 +23,10 @@ func authMenu(s *session) screen {
 				huh.NewOption("Confirmer un compte", "confirm"),
 			)
 		}
-		options = append(options, huh.NewOption("Quitter", "quit"))
+		options = append(options,
+			huh.NewOption("Mot de passe oublié", "forgot"),
+			huh.NewOption("Quitter", "quit"),
+		)
 
 		return huh.NewForm(huh.NewGroup(
 			huh.NewSelect[string]().
@@ -41,6 +44,8 @@ func authMenu(s *session) screen {
 			return result{next: registerScreen(s)}
 		case "confirm":
 			return result{next: confirmScreen(s, "")}
+		case "forgot":
+			return result{next: forgotScreen(s)}
 		default:
 			return result{quit: true}
 		}
@@ -136,6 +141,55 @@ func confirmScreen(s *session, email string) screen {
 	}
 
 	f := newFormScreen(s, "confirmation", build, action)
+	f.back = func() screen { return authMenu(s) }
+	return f
+}
+
+// forgotScreen : demande d'un code de réinitialisation par email.
+func forgotScreen(s *session) screen {
+	var email string
+
+	build := func() *huh.Form {
+		return huh.NewForm(huh.NewGroup(
+			huh.NewInput().Title("Email du compte").Value(&email).Validate(required),
+		))
+	}
+
+	action := func() result {
+		email = strings.TrimSpace(email)
+		if err := s.client.ForgotPassword(email); err != nil {
+			return result{err: err}
+		}
+		return result{next: resetScreen(s, email), info: "si le compte existe, un code a été envoyé"}
+	}
+
+	f := newFormScreen(s, "mot de passe oublié", build, action)
+	f.back = func() screen { return authMenu(s) }
+	return f
+}
+
+// resetScreen : nouveau mot de passe avec le code reçu par email.
+func resetScreen(s *session, email string) screen {
+	var code, password string
+
+	build := func() *huh.Form {
+		return huh.NewForm(huh.NewGroup(
+			huh.NewInput().Title("Email").Value(&email).Validate(required),
+			huh.NewInput().Title("Code reçu par email").Value(&code).Validate(required),
+			huh.NewInput().Title("Nouveau mot de passe").Description("8 à 72 caractères").
+				Value(&password).EchoMode(huh.EchoModePassword).Validate(validPassword),
+		))
+	}
+
+	action := func() result {
+		err := s.client.ResetPassword(strings.TrimSpace(email), strings.TrimSpace(code), password)
+		if err != nil {
+			return result{err: err}
+		}
+		return result{next: loginScreen(s), info: "mot de passe modifié, reconnectez-vous"}
+	}
+
+	f := newFormScreen(s, "nouveau mot de passe", build, action)
 	f.back = func() screen { return authMenu(s) }
 	return f
 }
