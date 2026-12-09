@@ -1,0 +1,137 @@
+package ui
+
+import (
+	"strings"
+
+	tea "charm.land/bubbletea/v2"
+	"charm.land/lipgloss/v2"
+
+	"ecommerce-go/internal/ui/api"
+)
+
+// screen est un écran de l'application (connexion, panier...).
+type screen interface {
+	Init() tea.Cmd
+	Update(msg tea.Msg) (screen, tea.Cmd)
+	View() string
+}
+
+// session contient l'état partagé par tous les écrans.
+type session struct {
+	client    *api.Client
+	admin     bool   // true pour l'application d'administration
+	me        api.Me // compte connecté (ID 0 si personne)
+	notice    string // message affiché sous l'écran
+	noticeErr bool
+}
+
+// App est le modèle Bubble Tea racine.
+type App struct {
+	session *session
+	screen  screen
+	width   int
+	height  int
+}
+
+// NewClientApp crée l'application client.
+func NewClientApp() *App {
+	return newApp(false)
+}
+
+// NewAdminApp crée l'application d'administration.
+func NewAdminApp() *App {
+	return newApp(true)
+}
+
+func newApp(admin bool) *App {
+	s := &session{client: api.New(), admin: admin}
+	return &App{session: s, screen: startScreen(s)}
+}
+
+// startScreen est l'écran affiché quand personne n'est connecté.
+func startScreen(s *session) screen {
+	return authMenu(s)
+}
+
+func (a *App) Init() tea.Cmd {
+	return a.screen.Init()
+}
+
+func (a *App) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
+	switch msg := msg.(type) {
+	case tea.WindowSizeMsg:
+		a.width = msg.Width
+		a.height = msg.Height
+	case tea.KeyPressMsg:
+		if msg.String() == "ctrl+c" {
+			return a, tea.Quit
+		}
+	}
+
+	next, cmd := a.screen.Update(msg)
+
+	// Nouvel écran : on l'initialise
+	if next != a.screen {
+		a.screen = next
+		cmd = tea.Batch(cmd, next.Init())
+	}
+	return a, cmd
+}
+
+func (a *App) View() tea.View {
+	// Logo, panneau et message, centrés au milieu de l'écran
+	center := lipgloss.JoinVertical(lipgloss.Center,
+		Logo(),
+		"",
+		a.screen.View(),
+		a.noticeView(),
+	)
+	body := lipgloss.Place(a.width, a.height-2, lipgloss.Center, lipgloss.Center, center)
+
+	// Barre d'état collée en bas
+	view := tea.NewView(body + "\n" + a.statusBar())
+	view.AltScreen = true
+	view.BackgroundColor = colorBackground
+	return view
+}
+
+// noticeView affiche le dernier message (succès ou erreur) sous le panneau.
+func (a *App) noticeView() string {
+	line := lipgloss.NewStyle().Width(panelWidth).PaddingLeft(1)
+
+	switch {
+	case a.session.notice == "":
+		return line.Render("")
+	case a.session.noticeErr:
+		return line.Render(errorStyle.Render("✗ " + a.session.notice))
+	default:
+		return line.Render(accentStyle.Render("› " + a.session.notice + "_"))
+	}
+}
+
+// statusBar affiche le compte connecté à gauche et les raccourcis à droite.
+func (a *App) statusBar() string {
+	user := mutedStyle.Render("○ hors ligne")
+	if a.session.me.ID != 0 {
+		badge := clientBadgeStyle.Render("CLIENT")
+		if a.session.me.Role == "admin" {
+			badge = adminBadgeStyle.Render("ADMIN")
+		}
+		user = badge + " " + textStyle.Render(a.session.me.Email)
+	}
+
+	keys := shortcut("entrée", "valider") + "   " +
+		shortcut("esc", "retour") + "   " +
+		shortcut("ctrl+c", "quitter")
+
+	// Espace pour coller les raccourcis à droite
+	gap := max(a.width-2-lipgloss.Width(user)-lipgloss.Width(keys), 2)
+
+	separator := borderStyle.Render(strings.Repeat("─", a.width))
+	return separator + "\n " + user + strings.Repeat(" ", gap) + keys
+}
+
+// shortcut affiche une touche et son action : esc retour
+func shortcut(key, action string) string {
+	return keyStyle.Render(key) + " " + descStyle.Render(action)
+}
