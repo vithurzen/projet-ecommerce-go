@@ -12,11 +12,25 @@ import (
 )
 
 // tab est un onglet de l'écran principal (catalogue, panier...).
-// Son View renvoie seulement le contenu : le cadre est dessiné par tabsScreen.
+// L'onglet fournit son contenu ; le cadre et la mise en page sont faits par tabsScreen.
 type tab interface {
-	screen
+	Init() tea.Cmd
+	// Update renvoie l'écran à afficher à la place des onglets (nil = rester).
+	Update(msg tea.Msg) (screen, tea.Cmd)
 	Title() string
+	// Content est la partie principale (tableau), sur width colonnes et rows lignes de tableau.
+	Content(width, rows int) string
+	// Detail est la fiche affichée à droite quand le terminal est assez large.
+	Detail(width int) (title, content string)
 }
+
+// Mise en page selon la taille du terminal.
+const (
+	maxWidth    = 140 // au-delà, on n'étire plus
+	wideMin     = 110 // largeur minimale pour afficher la fiche à droite
+	detailWidth = 38  // largeur de la fiche (cadre compris)
+	maxRows     = 10  // lignes de tableau au maximum
+)
 
 // Position des onglets de l'application client.
 const (
@@ -62,7 +76,7 @@ func (t *tabsScreen) Update(msg tea.Msg) (screen, tea.Cmd) {
 		var cmds []tea.Cmd
 		for _, tb := range t.tabs {
 			next, cmd := tb.Update(msg)
-			if next != tb {
+			if next != nil {
 				return next, cmd // session expirée
 			}
 			cmds = append(cmds, cmd)
@@ -86,7 +100,7 @@ func (t *tabsScreen) Update(msg tea.Msg) (screen, tea.Cmd) {
 
 	// Les autres touches vont à l'onglet affiché
 	next, cmd := t.tabs[t.active].Update(msg)
-	if next != t.tabs[t.active] {
+	if next != nil {
 		return next, cmd // formulaire ouvert par l'onglet
 	}
 	return t, cmd
@@ -114,6 +128,48 @@ func (t *tabsScreen) logout() (screen, tea.Cmd) {
 }
 
 func (t *tabsScreen) View() string {
+	s := t.session
+
+	// Largeur utilisée : tout le terminal, sans dépasser maxWidth
+	total := min(max(s.width-4, 40), maxWidth)
+	wide := s.width >= wideMin
+	listWidth := total
+	if wide {
+		listWidth = total - detailWidth - 1 // 1 espace entre les deux cadres
+	}
+
+	// Lignes de tableau qui tiennent en hauteur
+	free := s.height - 17
+	if s.showLogo() {
+		free -= 6
+	}
+	rows := min(max(free, 3), maxRows)
+
+	// Tous les cadres ont la hauteur du plus grand contenu : rien ne bouge en changeant d'onglet
+	height := 0
+	for _, tb := range t.tabs {
+		height = max(height, lipgloss.Height(tb.Content(listWidth-6, rows)))
+		if wide {
+			_, detail := tb.Detail(detailWidth - 6)
+			height = max(height, lipgloss.Height(detail))
+		}
+	}
+	fill := lipgloss.NewStyle().Height(height)
+
+	active := t.tabs[t.active]
+	view := panel(active.Title(), fill.Render(active.Content(listWidth-6, rows)), listWidth)
+
+	// Terminal large : la fiche détail à droite
+	if wide {
+		title, detail := active.Detail(detailWidth - 6)
+		view = lipgloss.JoinHorizontal(lipgloss.Top, view, " ", panel(title, fill.Render(detail), detailWidth))
+	}
+
+	return t.tabBar(total) + "\n\n" + view
+}
+
+// tabBar affiche les titres des onglets, l'onglet actif surligné.
+func (t *tabsScreen) tabBar(width int) string {
 	var titles []string
 	for i, tb := range t.tabs {
 		label := fmt.Sprintf("%d %s", i+1, tb.Title())
@@ -123,18 +179,7 @@ func (t *tabsScreen) View() string {
 			titles = append(titles, tabStyle.Render(label))
 		}
 	}
-
-	bar := lipgloss.NewStyle().Width(widePanelWidth).Render(strings.Join(titles, " "))
-
-	// Tous les cadres ont la hauteur du plus grand contenu : rien ne bouge en changeant d'onglet
-	height := 0
-	for _, tb := range t.tabs {
-		height = max(height, lipgloss.Height(tb.View()))
-	}
-	active := t.tabs[t.active]
-	content := lipgloss.NewStyle().Height(height).Render(active.View())
-
-	return bar + "\n\n" + WidePanel(active.Title(), content)
+	return lipgloss.NewStyle().Width(width).Render(strings.Join(titles, " "))
 }
 
 // loadingMark affiche le spinner pendant un appel HTTP.

@@ -24,6 +24,13 @@ type session struct {
 	notice    string // message affiché sous l'écran
 	noticeErr bool
 	main      *tabsScreen // écran à onglets du client connecté
+	width     int         // taille du terminal
+	height    int
+}
+
+// showLogo indique s'il y a assez de hauteur pour afficher le logo.
+func (s *session) showLogo() bool {
+	return s.height >= 32
 }
 
 // inform affiche un message de succès sous l'écran.
@@ -33,7 +40,7 @@ func (s *session) inform(text string) {
 }
 
 // fail affiche une erreur et renvoie l'écran à afficher ensuite :
-// l'écran courant, ou l'écran d'accès si la session a expiré.
+// current, ou l'écran d'accès si la session a expiré.
 func (s *session) fail(err error, current screen) screen {
 	s.notice = err.Error()
 	s.noticeErr = true
@@ -51,8 +58,6 @@ func (s *session) fail(err error, current screen) screen {
 type App struct {
 	session *session
 	screen  screen
-	width   int
-	height  int
 }
 
 // NewClientApp crée l'application client.
@@ -82,8 +87,8 @@ func (a *App) Init() tea.Cmd {
 func (a *App) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	switch msg := msg.(type) {
 	case tea.WindowSizeMsg:
-		a.width = msg.Width
-		a.height = msg.Height
+		a.session.width = msg.Width
+		a.session.height = msg.Height
 	case tea.KeyPressMsg:
 		if msg.String() == "ctrl+c" {
 			return a, tea.Quit
@@ -101,16 +106,21 @@ func (a *App) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 }
 
 func (a *App) View() tea.View {
-	// Logo fixe en haut de l'écran
-	logo := lipgloss.PlaceHorizontal(a.width, lipgloss.Center, "\n"+Logo())
+	width, height := a.session.width, a.session.height
+
+	// Logo fixe en haut de l'écran (caché si le terminal est trop petit)
+	logo := ""
+	if a.session.showLogo() {
+		logo = lipgloss.PlaceHorizontal(width, lipgloss.Center, "\n"+Logo()) + "\n"
+	}
 
 	// Panneau et message centrés dans l'espace restant (au-dessus de la barre d'état)
 	content := lipgloss.JoinVertical(lipgloss.Center, a.screen.View(), a.noticeView())
-	free := max(a.height-2-lipgloss.Height(logo), 0)
-	body := lipgloss.Place(a.width, free, lipgloss.Center, lipgloss.Center, content)
+	free := max(height-2-lipgloss.Height(logo)+1, 0)
+	body := lipgloss.Place(width, free, lipgloss.Center, lipgloss.Center, content)
 
 	// Barre d'état collée en bas
-	view := tea.NewView(logo + "\n" + body + "\n" + a.statusBar())
+	view := tea.NewView(logo + body + "\n" + a.statusBar())
 	view.AltScreen = true
 	view.BackgroundColor = colorBackground
 	return view
@@ -133,8 +143,9 @@ func (a *App) noticeView() string {
 // statusBar affiche le compte connecté à gauche et les raccourcis à droite.
 func (a *App) statusBar() string {
 	user := mutedStyle.Render("○ hors ligne")
+	badge := ""
 	if a.session.me.ID != 0 {
-		badge := clientBadgeStyle.Render("CLIENT")
+		badge = clientBadgeStyle.Render("CLIENT")
 		if a.session.me.Role == "admin" {
 			badge = adminBadgeStyle.Render("ADMIN")
 		}
@@ -151,10 +162,15 @@ func (a *App) statusBar() string {
 			shortcut("ctrl+c", "quitter")
 	}
 
-	// Espace pour coller les raccourcis à droite
-	gap := max(a.width-2-lipgloss.Width(user)-lipgloss.Width(keys), 2)
+	// Terminal étroit : on ne garde que le badge du rôle
+	if a.session.width-2-lipgloss.Width(user)-lipgloss.Width(keys) < 2 && badge != "" {
+		user = badge
+	}
 
-	separator := borderStyle.Render(strings.Repeat("─", a.width))
+	// Espace pour coller les raccourcis à droite
+	gap := max(a.session.width-2-lipgloss.Width(user)-lipgloss.Width(keys), 2)
+
+	separator := borderStyle.Render(strings.Repeat("─", a.session.width))
 	return separator + "\n " + user + strings.Repeat(" ", gap) + keys
 }
 

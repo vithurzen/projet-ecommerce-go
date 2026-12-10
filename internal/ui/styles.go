@@ -141,6 +141,12 @@ func newSpinner() spinner.Model {
 	return spinner.New(spinner.WithSpinner(spinner.MiniDot), spinner.WithStyle(accentStyle))
 }
 
+// infoLine affiche un libellé à gauche et une valeur à droite :
+// Total HT            242,51 €
+func infoLine(label, value string, width int) string {
+	return mutedStyle.Render(label) + alignRight(value, width-lipgloss.Width(label))
+}
+
 // alignRight complète un texte par la gauche pour l'aligner à droite.
 func alignRight(text string, width int) string {
 	return strings.Repeat(" ", max(width-lipgloss.Width(text), 0)) + text

@@ -31,12 +31,12 @@ func newOrdersScreen(s *session) *ordersScreen {
 	o := &ordersScreen{session: s, spinner: newSpinner()}
 	o.grid = newGrid(
 		column{title: "RÉFÉRENCE", width: 10, style: accentRow},
-		column{title: "DATE", width: 16, style: mutedRow},
+		column{title: "DATE", width: 16, optional: true, style: mutedRow},
 		// Chaque statut a sa couleur
-		column{title: "STATUT", width: 14, style: func(row int) lipgloss.Style {
+		column{title: "STATUT", style: func(row int) lipgloss.Style { // prend la place restante
 			return statusStyle(o.orders[row].Status)
 		}},
-		column{title: "TOTAL TTC", width: 12, right: true},
+		column{title: "TOTAL TTC", width: 10, right: true},
 	)
 	return o
 }
@@ -60,32 +60,26 @@ func (o *ordersScreen) Update(msg tea.Msg) (screen, tea.Cmd) {
 	case ordersMsg:
 		o.loading = false
 		if msg.err != nil {
-			return o.session.fail(msg.err, o), nil
+			return o.session.fail(msg.err, nil), nil
 		}
 		o.orders = msg.list
 		o.showOrders()
-		return o, nil
 
 	case spinner.TickMsg:
-		if !o.loading {
-			return o, nil
+		if o.loading {
+			var cmd tea.Cmd
+			o.spinner, cmd = o.spinner.Update(msg)
+			return nil, cmd
 		}
-		var cmd tea.Cmd
-		o.spinner, cmd = o.spinner.Update(msg)
-		return o, cmd
 
 	case tea.KeyPressMsg:
 		if msg.String() == "enter" && len(o.orders) > 0 {
 			o.session.notice = ""
 			return newOrderScreen(o.session, o.orders[o.grid.cursor]), nil
 		}
+		o.grid.handleKey(msg.String()) // flèches
 	}
-
-	// Flèches : déplacement dans le tableau
-	if key, ok := msg.(tea.KeyPressMsg); ok {
-		o.grid.handleKey(key.String())
-	}
-	return o, nil
+	return nil, nil
 }
 
 // showOrders remplit le tableau (les commandes arrivent de la plus récente à la plus ancienne).
@@ -102,19 +96,27 @@ func (o *ordersScreen) showOrders() {
 	o.grid.setRows(rows)
 }
 
-func (o *ordersScreen) View() string {
+func (o *ordersScreen) Content(width, rows int) string {
 	mark := loadingMark(o.loading, o.spinner.View())
 
 	if len(o.orders) == 0 {
 		return mutedStyle.Render("aucune commande pour le moment") + mark
 	}
 
-	hints := shortcut("↑↓", "naviguer") + "   " + shortcut("entrée", "détail")
-	content := o.grid.View() + mark + "\n\n" + hints
-	return content
+	hints := shortcut("entrée", "détail")
+	return o.grid.View(width, rows) + mark + "\n\n" + hints
 }
 
-// orderScreen affiche le détail d'une commande.
+// Detail affiche la commande sélectionnée.
+func (o *ordersScreen) Detail(width int) (string, string) {
+	if len(o.orders) == 0 {
+		return "commande", ""
+	}
+	order := o.orders[o.grid.cursor]
+	return order.Reference, orderDetail(order, width)
+}
+
+// orderScreen affiche le détail d'une commande en plein écran.
 type orderScreen struct {
 	session *session
 	order   api.Order
@@ -136,27 +138,29 @@ func (o *orderScreen) Update(msg tea.Msg) (screen, tea.Cmd) {
 }
 
 func (o *orderScreen) View() string {
-	order := o.order
+	return WidePanel(o.order.Reference, orderDetail(o.order, tableWidth))
+}
 
-	// En-tête : référence, statut et date
-	header := accentStyle.Render(order.Reference) + "  " + StatusBadge(order.Status) +
-		"  " + mutedStyle.Render(shortDate(order.CreatedAt))
+// orderDetail décrit une commande : statut, date, articles et total.
+func orderDetail(order api.Order, width int) string {
+	header := StatusBadge(order.Status) + "  " + mutedStyle.Render(shortDate(order.CreatedAt))
 	if order.Status == "cancelled" {
-		header += "\n" + errorStyle.Render("raison : "+order.CancelReason)
+		header += "\n" + errorStyle.Width(width).Render("raison : "+order.CancelReason)
 	}
 
-	// Une ligne par article : nom, quantité × prix unitaire, total de la ligne
+	// Deux lignes par article : le nom, puis quantité × prix unitaire et total de la ligne
 	var lines []string
 	for _, item := range order.Items {
-		lineTotal := item.UnitPriceTTC * float64(item.Quantity)
-		lines = append(lines, fmt.Sprintf("%-28.28s %4d × %9s %10s",
-			item.ProductName, item.Quantity, Euros(item.UnitPriceTTC), Euros(lineTotal)))
+		lineTotal := Euros(item.UnitPriceTTC * float64(item.Quantity))
+		quantity := fmt.Sprintf("  %d × %s", item.Quantity, Euros(item.UnitPriceTTC))
+		lines = append(lines,
+			textStyle.Render(fit(item.ProductName, width, false)),
+			mutedStyle.Render(quantity)+alignRight(textStyle.Render(lineTotal), width-lipgloss.Width(quantity)))
 	}
 
-	total := alignRight(mutedStyle.Render("TOTAL TTC  ")+accentStyle.Render(Euros(order.TotalTTC)), tableWidth)
+	total := alignRight(mutedStyle.Render("TOTAL TTC  ")+accentStyle.Bold(true).Render(Euros(order.TotalTTC)), width)
 
-	content := header + "\n\n" + textStyle.Render(strings.Join(lines, "\n")) + "\n\n" + total
-	return WidePanel("commande", content)
+	return header + "\n\n" + strings.Join(lines, "\n") + "\n\n" + total
 }
 
 // Euros formate un montant en euros : 30.5 -> "30,50 €"

@@ -8,15 +8,16 @@ import (
 	"charm.land/lipgloss/v2/table"
 )
 
-// Nombre de lignes affichées dans un tableau (on fait défiler au-delà).
-const gridHeight = 10
+// Largeur minimale de la colonne flexible.
+const minFlexWidth = 14
 
 // column décrit une colonne de tableau.
 type column struct {
-	title string
-	width int                          // largeur du texte
-	right bool                         // aligné à droite (prix, quantités)
-	style func(row int) lipgloss.Style // couleur des cellules (nil = texte normal)
+	title    string
+	width    int                          // largeur du texte (0 = prend la place restante)
+	right    bool                         // aligné à droite (prix, quantités)
+	optional bool                         // cachée si le terminal est trop étroit
+	style    func(row int) lipgloss.Style // couleur des cellules (nil = texte normal)
 }
 
 // grid est un tableau avec une ligne sélectionnée.
@@ -27,10 +28,11 @@ type grid struct {
 	rows    [][]string
 	cursor  int // ligne sélectionnée
 	offset  int // première ligne affichée
+	height  int // nombre de lignes affichées (on fait défiler au-delà)
 }
 
 func newGrid(columns ...column) *grid {
-	return &grid{columns: columns}
+	return &grid{columns: columns, height: maxRows}
 }
 
 // setRows remplace le contenu en gardant la sélection si possible.
@@ -50,10 +52,10 @@ func (g *grid) move(delta int) {
 	if g.cursor < g.offset {
 		g.offset = g.cursor
 	}
-	if g.cursor >= g.offset+gridHeight {
-		g.offset = g.cursor - gridHeight + 1
+	if g.cursor >= g.offset+g.height {
+		g.offset = g.cursor - g.height + 1
 	}
-	g.offset = min(g.offset, max(len(g.rows)-gridHeight, 0))
+	g.offset = min(g.offset, max(len(g.rows)-g.height, 0))
 }
 
 // handleKey gère les touches de déplacement.
@@ -64,9 +66,9 @@ func (g *grid) handleKey(key string) {
 	case "down", "j":
 		g.move(1)
 	case "pgup":
-		g.move(-gridHeight)
+		g.move(-g.height)
 	case "pgdown":
-		g.move(gridHeight)
+		g.move(g.height)
 	case "home":
 		g.move(-len(g.rows))
 	case "end":
@@ -74,73 +76,120 @@ func (g *grid) handleKey(key string) {
 	}
 }
 
-func (g *grid) View() string {
-	// Une colonne étroite en tête : la barre ▌ de la ligne sélectionnée
+// View dessine le tableau sur width colonnes et rows lignes.
+func (g *grid) View(width, rows int) string {
+	// La hauteur dépend du terminal : on garde la sélection visible
+	g.height = rows
+	g.move(0)
+
+	widths := g.widths(width)
+
+	// Une colonne étroite en tête : la barre ▌ de la ligne sélectionnée.
+	// visible donne, pour chaque colonne affichée, sa position dans g.columns.
 	headers := []string{" "}
-	for _, c := range g.columns {
-		headers = append(headers, fit(c.title, c.width, c.right))
+	var visible []int
+	for i, c := range g.columns {
+		if widths[i] > 0 {
+			headers = append(headers, fit(c.title, widths[i], c.right))
+			visible = append(visible, i)
+		}
 	}
 
 	// Seules les lignes visibles sont dessinées
-	var rows [][]string
-	end := min(g.offset+gridHeight, len(g.rows))
+	var lines [][]string
+	end := min(g.offset+g.height, len(g.rows))
 	for i := g.offset; i < end; i++ {
 		marker := " "
 		if i == g.cursor {
 			marker = "▌"
 		}
 		cells := []string{marker}
-		for j, c := range g.columns {
-			cells = append(cells, fit(g.rows[i][j], c.width, c.right))
+		for _, j := range visible {
+			cells = append(cells, fit(g.rows[i][j], widths[j], g.columns[j].right))
 		}
-		rows = append(rows, cells)
+		lines = append(lines, cells)
 	}
 
 	t := table.New().
 		Headers(headers...).
-		Rows(rows...).
+		Rows(lines...).
 		Border(lipgloss.NormalBorder()).
 		BorderStyle(borderStyle).
 		BorderTop(false).BorderBottom(false).BorderLeft(false).BorderRight(false).
 		BorderColumn(false).
 		BorderHeader(true). // trait sous les titres
 		StyleFunc(func(row, col int) lipgloss.Style {
-			return g.cellStyle(row, col)
+			if col == 0 {
+				return g.cellStyle(row, -1)
+			}
+			return g.cellStyle(row, visible[col-1])
 		})
 
 	view := t.Render()
 
 	// Position quand tout ne tient pas : 3 / 12
-	if len(g.rows) > gridHeight {
+	if len(g.rows) > g.height {
 		position := fmt.Sprintf("%d / %d", g.cursor+1, len(g.rows))
 		view += "\n" + alignRight(mutedStyle.Render(position), lipgloss.Width(view))
 	}
 	return view
 }
 
-// cellStyle donne le style d'une cellule (row = ligne affichée, -1 pour l'en-tête).
-func (g *grid) cellStyle(row, col int) lipgloss.Style {
-	// Colonne 0 : la barre de sélection, collée au bord
-	if col == 0 {
-		style := accentStyle
-		if row != table.HeaderRow && g.offset+row == g.cursor {
-			style = style.Background(colorSelected)
+// widths calcule la largeur de chaque colonne pour tenir dans total.
+// La colonne flexible prend la place restante ; s'il en manque,
+// les colonnes facultatives sont cachées (largeur 0).
+func (g *grid) widths(total int) []int {
+	widths := make([]int, len(g.columns))
+	free := total - 1 // la barre de sélection
+	flex := -1
+	for i, c := range g.columns {
+		widths[i] = c.width
+		free -= c.width + 2 // 2 = marges de la cellule
+		if c.width == 0 {
+			flex = i
 		}
-		return style
+	}
+
+	for i, c := range g.columns {
+		if free >= minFlexWidth {
+			break
+		}
+		if c.optional {
+			free += widths[i] + 2
+			widths[i] = 0
+		}
+	}
+
+	if flex >= 0 {
+		widths[flex] = max(free, minFlexWidth)
+	}
+	return widths
+}
+
+// cellStyle donne le style d'une cellule.
+// row = ligne affichée (-1 pour l'en-tête), col = colonne (-1 pour la barre de sélection).
+func (g *grid) cellStyle(row, col int) lipgloss.Style {
+	selected := row != table.HeaderRow && g.offset+row == g.cursor
+
+	// La barre de sélection, collée au bord
+	if col == -1 {
+		if selected {
+			return accentStyle.Background(colorSelected)
+		}
+		return accentStyle
 	}
 
 	if row == table.HeaderRow {
 		return mutedStyle.Padding(0, 1)
 	}
 
-	index := g.offset + row
 	style := textStyle
-	if c := g.columns[col-1]; c.style != nil {
-		style = c.style(index)
+	if c := g.columns[col]; c.style != nil {
+		style = c.style(g.offset + row)
 	}
 
 	style = style.Padding(0, 1)
-	if index == g.cursor {
+	if selected {
 		style = style.Background(colorSelected).Bold(true)
 	}
 	return style

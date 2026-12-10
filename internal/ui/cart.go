@@ -3,6 +3,7 @@ package ui
 import (
 	"fmt"
 	"strconv"
+	"strings"
 
 	"charm.land/bubbles/v2/spinner"
 	tea "charm.land/bubbletea/v2"
@@ -35,9 +36,9 @@ type cartScreen struct {
 func newCartScreen(s *session) *cartScreen {
 	grid := newGrid(
 		column{title: "RÉFÉRENCE", width: 10, style: accentRow},
-		column{title: "NOM", width: 19},
+		column{title: "NOM"}, // largeur 0 : prend la place restante
 		column{title: "QTÉ", width: 4, right: true},
-		column{title: "P.U. TTC", width: 9, right: true, style: mutedRow},
+		column{title: "P.U. TTC", width: 9, right: true, optional: true, style: mutedRow},
 		column{title: "TOTAL", width: 9, right: true},
 	)
 	return &cartScreen{session: s, grid: grid, spinner: newSpinner()}
@@ -66,48 +67,43 @@ func (c *cartScreen) Update(msg tea.Msg) (screen, tea.Cmd) {
 	case cartMsg:
 		c.loading = false
 		if msg.err != nil {
-			return c.session.fail(msg.err, c), nil
+			return c.session.fail(msg.err, nil), nil
 		}
 		c.cart = msg.cart
 		c.showItems()
 		if msg.info != "" {
 			c.session.inform(msg.info)
 		}
-		return c, nil
 
 	case spinner.TickMsg:
-		if !c.loading {
-			return c, nil
+		if c.loading {
+			var cmd tea.Cmd
+			c.spinner, cmd = c.spinner.Update(msg)
+			return nil, cmd
 		}
-		var cmd tea.Cmd
-		c.spinner, cmd = c.spinner.Update(msg)
-		return c, cmd
 
 	case tea.KeyPressMsg:
+		c.grid.handleKey(msg.String()) // flèches
+
 		// On attend la réponse précédente avant une nouvelle modification
 		if c.loading || len(c.cart.Items) == 0 {
-			return c, nil
+			return nil, nil
 		}
 		item := c.cart.Items[c.grid.cursor]
 
 		switch msg.String() {
 		case "+":
-			return c, c.setQuantity(item, item.Quantity+1)
+			return nil, c.setQuantity(item, item.Quantity+1)
 		case "-":
-			return c, c.setQuantity(item, item.Quantity-1)
+			return nil, c.setQuantity(item, item.Quantity-1)
 		case "delete", "backspace":
-			return c, c.setQuantity(item, 0)
+			return nil, c.setQuantity(item, 0)
 		case "enter":
 			c.session.notice = ""
 			return paymentScreen(c.session, c.cart.TotalTTCCents), nil
 		}
 	}
-
-	// Flèches : déplacement dans le tableau
-	if key, ok := msg.(tea.KeyPressMsg); ok {
-		c.grid.handleKey(key.String())
-	}
-	return c, nil
+	return nil, nil
 }
 
 // setQuantity change la quantité d'un article (0 = le retirer) puis recharge le panier.
@@ -147,21 +143,41 @@ func (c *cartScreen) showItems() {
 	c.grid.setRows(rows)
 }
 
-func (c *cartScreen) View() string {
+func (c *cartScreen) Content(width, rows int) string {
 	mark := loadingMark(c.loading, c.spinner.View())
 
 	if len(c.cart.Items) == 0 {
-		content := mutedStyle.Render("votre panier est vide") + mark + "\n\n" +
+		return mutedStyle.Render("votre panier est vide") + mark + "\n\n" +
 			shortcut("1", "aller au catalogue")
-		return content
 	}
 
 	reference := accentStyle.Render(c.cart.Reference) + mark
-	total := alignRight(mutedStyle.Render("TOTAL TTC  ")+accentStyle.Render(Price(c.cart.TotalTTCCents)), tableWidth)
+	total := alignRight(mutedStyle.Render("TOTAL TTC  ")+accentStyle.Render(Price(c.cart.TotalTTCCents)), width)
 	hints := shortcut("+ -", "quantité") + "   " +
 		shortcut("suppr", "retirer") + "   " +
-		shortcut("entrée", "payer "+Price(c.cart.TotalTTCCents))
+		shortcut("entrée", "payer")
 
-	content := reference + "\n\n" + c.grid.View() + "\n\n" + total + "\n\n" + hints
-	return content
+	return reference + "\n\n" + c.grid.View(width, rows) + "\n\n" + total + "\n\n" + hints
+}
+
+// Detail affiche le récapitulatif du panier : articles, HT, TVA, TTC.
+func (c *cartScreen) Detail(width int) (string, string) {
+	if len(c.cart.Items) == 0 {
+		return "récapitulatif", ""
+	}
+
+	var count, totalHT int64
+	for _, item := range c.cart.Items {
+		count += item.Quantity
+		totalHT += item.Product.PriceHTCents * item.Quantity
+	}
+	totalTTC := c.cart.TotalTTCCents
+
+	content := infoLine("Articles", textStyle.Render(fmt.Sprint(count)), width) + "\n\n" +
+		infoLine("Total HT", textStyle.Render(Price(totalHT)), width) + "\n" +
+		infoLine("TVA", textStyle.Render(Price(totalTTC-totalHT)), width) + "\n" +
+		borderStyle.Render(strings.Repeat("─", width)) + "\n" +
+		infoLine("Total TTC", accentStyle.Bold(true).Render(Price(totalTTC)), width) + "\n\n" +
+		shortcut("entrée", "payer "+Price(totalTTC))
+	return "récapitulatif", content
 }

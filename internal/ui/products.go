@@ -53,8 +53,8 @@ type catalogScreen struct {
 func newCatalogScreen(s *session) *catalogScreen {
 	grid := newGrid(
 		column{title: "RÉFÉRENCE", width: 10, style: accentRow},
-		column{title: "NOM", width: 21},
-		column{title: "CATÉGORIE", width: 12, style: mutedRow},
+		column{title: "NOM"}, // largeur 0 : prend la place restante
+		column{title: "CATÉGORIE", width: 14, optional: true, style: mutedRow},
 		column{title: "PRIX TTC", width: 10, right: true},
 	)
 	return &catalogScreen{session: s, grid: grid, spinner: newSpinner()}
@@ -83,19 +83,17 @@ func (c *catalogScreen) Update(msg tea.Msg) (screen, tea.Cmd) {
 	case productsMsg:
 		c.loading = false
 		if msg.err != nil {
-			return c.session.fail(msg.err, c), nil
+			return c.session.fail(msg.err, nil), nil
 		}
 		c.products = msg.list
 		c.showProducts()
-		return c, nil
 
 	case spinner.TickMsg:
-		if !c.loading {
-			return c, nil
+		if c.loading {
+			var cmd tea.Cmd
+			c.spinner, cmd = c.spinner.Update(msg)
+			return nil, cmd
 		}
-		var cmd tea.Cmd
-		c.spinner, cmd = c.spinner.Update(msg)
-		return c, cmd
 
 	case tea.KeyPressMsg:
 		switch msg.String() {
@@ -104,20 +102,17 @@ func (c *catalogScreen) Update(msg tea.Msg) (screen, tea.Cmd) {
 		case "esc":
 			if c.filter != (productFilter{}) {
 				c.filter = productFilter{}
-				return c, c.Init()
+				return nil, c.Init()
 			}
 		case "enter":
 			if len(c.products) > 0 {
-				return c, addToCart(c.session, c.products[c.grid.cursor])
+				return nil, addToCart(c.session, c.products[c.grid.cursor])
 			}
+		default:
+			c.grid.handleKey(msg.String()) // flèches
 		}
 	}
-
-	// Flèches : déplacement dans le tableau
-	if key, ok := msg.(tea.KeyPressMsg); ok {
-		c.grid.handleKey(key.String())
-	}
-	return c, nil
+	return nil, nil
 }
 
 // showProducts remplit le tableau avec les produits chargés.
@@ -129,7 +124,7 @@ func (c *catalogScreen) showProducts() {
 	c.grid.setRows(rows)
 }
 
-func (c *catalogScreen) View() string {
+func (c *catalogScreen) Content(width, rows int) string {
 	// Première ligne : le filtre actif, ou "tous les produits"
 	header := mutedStyle.Render("tous les produits")
 	if c.filter != (productFilter{}) {
@@ -146,12 +141,24 @@ func (c *catalogScreen) View() string {
 		return header + "\n\n" + mutedStyle.Render("aucun produit") + "\n\n" + hints
 	}
 
-	selected := c.products[c.grid.cursor]
-	description := mutedStyle.Width(tableWidth).Render(selected.Description)
-	hints = shortcut("↑↓", "naviguer") + "   " + shortcut("entrée", "ajouter au panier") + "   " + hints
+	hints = shortcut("entrée", "ajouter au panier") + "   " + hints
+	return header + "\n\n" + c.grid.View(width, rows) + "\n\n" + hints
+}
 
-	content := header + "\n\n" + c.grid.View() + "\n\n" + description + "\n\n" + hints
-	return content
+// Detail affiche la fiche du produit sélectionné.
+func (c *catalogScreen) Detail(width int) (string, string) {
+	if len(c.products) == 0 {
+		return "produit", ""
+	}
+	p := c.products[c.grid.cursor]
+
+	content := textStyle.Bold(true).Width(width).Render(p.Name) + "\n" +
+		mutedStyle.Render(p.Category) + "\n\n" +
+		textStyle.Width(width).Render(p.Description) + "\n\n" +
+		infoLine("Prix HT", textStyle.Render(Price(p.PriceHTCents)), width) + "\n" +
+		infoLine("Prix TTC", accentStyle.Bold(true).Render(Price(p.PriceTTCCents)), width) + "\n\n" +
+		shortcut("entrée", "ajouter au panier")
+	return p.Reference, content
 }
 
 // addToCart ajoute un exemplaire du produit puis recharge le panier.
