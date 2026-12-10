@@ -1,155 +1,191 @@
 package ui
 
 import (
+	"fmt"
 	"strconv"
 	"strings"
 
-	"charm.land/bubbles/v2/table"
+	"charm.land/bubbles/v2/key"
+	"charm.land/bubbles/v2/spinner"
 	tea "charm.land/bubbletea/v2"
-	"charm.land/huh/v2"
 
 	"ecommerce-go/internal/ui/api"
 )
 
-// openCart charge le panier puis l'affiche (appelé depuis une action de formulaire).
-func openCart(s *session, info string) result {
-	basket, err := s.client.Cart()
-	if err != nil {
-		return result{err: err}
-	}
-	return result{next: newCartScreen(s, basket), info: info}
+// cartMsg est la réponse d'un appel sur le panier.
+type cartMsg struct {
+	cart api.Cart
+	info string // message de succès (ex : "Clavier ajouté au panier")
+	err  error
 }
 
-// cartScreen affiche le contenu du panier dans un tableau.
+// loadCart charge le panier (appelé dans un tea.Cmd).
+func loadCart(s *session, info string) tea.Msg {
+	basket, err := s.client.Cart()
+	return cartMsg{cart: basket, info: info, err: err}
+}
+
+// cartScreen est l'onglet panier.
 type cartScreen struct {
 	session *session
 	cart    api.Cart
-	table   table.Model
+	grid    *grid
+	loading bool
+	spinner spinner.Model
 }
 
-func newCartScreen(s *session, basket api.Cart) *cartScreen {
-	columns := []table.Column{
-		{Title: "RÉFÉRENCE", Width: 10},
-		{Title: "NOM", Width: 18},
-		{Title: alignRight("QTÉ", 4), Width: 4},
-		{Title: alignRight("P.U. TTC", 9), Width: 9},
-		{Title: alignRight("TOTAL", 9), Width: 9},
-	}
+func newCartScreen(s *session) *cartScreen {
+	grid := newGrid(
+		column{title: "RÉFÉRENCE", width: 10, style: accentRow},
+		column{title: "NOM"}, // largeur 0 : prend la place restante
+		column{title: "QTÉ", width: 4, right: true},
+		column{title: "P.U. TTC", width: 9, right: true, optional: true, style: mutedRow},
+		column{title: "TOTAL", width: 9, right: true},
+	)
+	return &cartScreen{session: s, grid: grid, spinner: newSpinner()}
+}
 
-	rows := make([]table.Row, len(basket.Items))
-	for i, item := range basket.Items {
-		price := item.Product.PriceTTCCents
-		rows[i] = table.Row{
-			item.Product.Reference,
-			item.Product.Name,
-			alignRight(strconv.FormatInt(item.Quantity, 10), 4),
-			alignRight(Price(price), 9),
-			alignRight(Price(price*item.Quantity), 9),
-		}
+// Title affiche le nombre d'articles : PANIER (3)
+func (c *cartScreen) Title() string {
+	var count int64
+	for _, item := range c.cart.Items {
+		count += item.Quantity
 	}
-
-	return &cartScreen{session: s, cart: basket, table: newTable(columns, rows)}
+	if count == 0 {
+		return "PANIER"
+	}
+	return fmt.Sprintf("PANIER (%d)", count)
 }
 
 func (c *cartScreen) Init() tea.Cmd {
-	return nil
+	c.loading = true
+	load := func() tea.Msg { return loadCart(c.session, "") }
+	return tea.Batch(load, c.spinner.Tick)
 }
 
 func (c *cartScreen) Update(msg tea.Msg) (screen, tea.Cmd) {
-	if key, ok := msg.(tea.KeyPressMsg); ok {
-		if key.String() == "esc" {
-			c.session.notice = ""
-			return homeScreen(c.session), nil
+	switch msg := msg.(type) {
+	case cartMsg:
+		c.loading = false
+		if msg.err != nil {
+			return c.session.fail(msg.err, nil), nil
+		}
+		c.cart = msg.cart
+		c.showItems()
+		if msg.info != "" {
+			c.session.inform(msg.info)
 		}
 
-		// Les autres touches agissent sur l'article sélectionné
-		if len(c.cart.Items) > 0 {
-			item := c.cart.Items[c.table.Cursor()]
-			switch key.String() {
-			case "enter":
-				c.session.notice = ""
-				return quantityScreen(c.session, item, c), nil
-			case "x":
-				c.session.notice = ""
-				return removeItemScreen(c.session, item, c), nil
-			case "p":
-				c.session.notice = ""
-				return paymentScreen(c.session, c.cart.TotalTTCCents, c), nil
-			}
+	case spinner.TickMsg:
+		if c.loading {
+			var cmd tea.Cmd
+			c.spinner, cmd = c.spinner.Update(msg)
+			return nil, cmd
+		}
+
+	case tea.KeyPressMsg:
+		c.grid.handleKey(msg) // flèches
+
+		// On attend la réponse précédente avant une nouvelle modification
+		if c.loading || len(c.cart.Items) == 0 {
+			return nil, nil
+		}
+		item := c.cart.Items[c.grid.cursor]
+
+		switch {
+		case key.Matches(msg, keys.Plus):
+			return nil, c.setQuantity(item, item.Quantity+1)
+		case key.Matches(msg, keys.Minus):
+			return nil, c.setQuantity(item, item.Quantity-1)
+		case key.Matches(msg, keys.Remove):
+			return nil, c.setQuantity(item, 0)
+		case key.Matches(msg, keys.Pay):
+			return paymentScreen(c.session, c.cart.TotalTTCCents), nil
 		}
 	}
-
-	var cmd tea.Cmd
-	c.table, cmd = c.table.Update(msg)
-	return c, cmd
+	return nil, nil
 }
 
-func (c *cartScreen) View() string {
+func (c *cartScreen) Grid() *grid {
+	return c.grid
+}
+
+// Keys : raccourcis du panier pour l'aide.
+func (c *cartScreen) Keys() []key.Binding {
 	if len(c.cart.Items) == 0 {
-		return WidePanel("panier", mutedStyle.Render("votre panier est vide"))
+		return []key.Binding{keys.JumpTab}
 	}
-
-	reference := accentStyle.Render(c.cart.Reference)
-	total := alignRight(mutedStyle.Render("TOTAL TTC  ")+accentStyle.Render(Price(c.cart.TotalTTCCents)), tableWidth)
-	hints := shortcut("↑↓", "naviguer") + "   " +
-		shortcut("entrée", "quantité") + "   " +
-		shortcut("x", "retirer") + "   " +
-		shortcut("p", "payer")
-
-	content := reference + "\n\n" + textStyle.Render(c.table.View()) + "\n\n" + total + "\n\n" + hints
-	return WidePanel("panier", content)
+	return []key.Binding{keys.Pay, keys.Plus, keys.Minus, keys.Remove}
 }
 
-// quantityScreen : modification de la quantité d'un article.
-func quantityScreen(s *session, item api.CartItem, back screen) screen {
-	quantity := strconv.FormatInt(item.Quantity, 10)
+// setQuantity change la quantité d'un article (0 = le retirer) puis recharge le panier.
+func (c *cartScreen) setQuantity(item api.CartItem, quantity int64) tea.Cmd {
+	c.loading = true
+	s := c.session
 
-	build := func() *huh.Form {
-		return huh.NewForm(huh.NewGroup(
-			huh.NewInput().Title("Nouvelle quantité").
-				Description(item.Product.Name + " · " + Price(item.Product.PriceTTCCents)).
-				Value(&quantity).Validate(validQuantity),
-		))
-	}
-
-	action := func() result {
-		q, _ := strconv.ParseInt(strings.TrimSpace(quantity), 10, 64)
-		if err := s.client.UpdateCartItem(item.Product.ID, q); err != nil {
-			return result{err: err}
+	change := func() tea.Msg {
+		if quantity == 0 {
+			if err := s.client.RemoveCartItem(item.Product.ID); err != nil {
+				return cartMsg{err: err}
+			}
+			return loadCart(s, item.Product.Name+" retiré du panier")
 		}
-		return openCart(s, "quantité mise à jour")
-	}
 
-	f := newFormScreen(s, "quantité", build, action)
-	f.back = func() screen { return back }
-	return f
+		if err := s.client.UpdateCartItem(item.Product.ID, quantity); err != nil {
+			return cartMsg{err: err}
+		}
+		return loadCart(s, "")
+	}
+	return tea.Batch(change, c.spinner.Tick)
 }
 
-// removeItemScreen : confirmation avant de retirer un article du panier.
-func removeItemScreen(s *session, item api.CartItem, back screen) screen {
-	var confirm bool
+// showItems remplit le tableau avec les articles du panier.
+func (c *cartScreen) showItems() {
+	rows := make([][]string, len(c.cart.Items))
+	for i, item := range c.cart.Items {
+		price := item.Product.PriceTTCCents
+		rows[i] = []string{
+			item.Product.Reference,
+			item.Product.Name,
+			strconv.FormatInt(item.Quantity, 10),
+			Price(price),
+			Price(price * item.Quantity),
+		}
+	}
+	c.grid.setRows(rows)
+}
 
-	build := func() *huh.Form {
-		return huh.NewForm(huh.NewGroup(
-			huh.NewConfirm().
-				Title("Retirer " + item.Product.Name + " du panier ?").
-				Affirmative("Retirer").
-				Negative("Annuler").
-				Value(&confirm),
-		))
+func (c *cartScreen) Content(width, rows int) string {
+	mark := loadingMark(c.loading, c.spinner.View())
+
+	if len(c.cart.Items) == 0 {
+		return mutedStyle.Render("votre panier est vide") + mark + "\n\n" +
+			mutedStyle.Render("ajoutez des produits depuis le catalogue (touche 1)")
 	}
 
-	action := func() result {
-		if !confirm {
-			return result{next: back}
-		}
-		if err := s.client.RemoveCartItem(item.Product.ID); err != nil {
-			return result{err: err}
-		}
-		return openCart(s, item.Product.Name+" retiré du panier")
+	reference := accentStyle.Render(c.cart.Reference) + mark
+	total := alignRight(mutedStyle.Render("TOTAL TTC  ")+accentStyle.Render(Price(c.cart.TotalTTCCents)), width)
+	return reference + "\n\n" + c.grid.View(width, rows) + "\n\n" + total
+}
+
+// Detail affiche le récapitulatif du panier : articles, HT, TVA, TTC.
+func (c *cartScreen) Detail(width int) (string, string) {
+	if len(c.cart.Items) == 0 {
+		return "récapitulatif", ""
 	}
 
-	f := newFormScreen(s, "retirer", build, action)
-	f.back = func() screen { return back }
-	return f
+	var count, totalHT int64
+	for _, item := range c.cart.Items {
+		count += item.Quantity
+		totalHT += item.Product.PriceHTCents * item.Quantity
+	}
+	totalTTC := c.cart.TotalTTCCents
+
+	content := infoLine("Articles", textStyle.Render(fmt.Sprint(count)), width) + "\n\n" +
+		infoLine("Total HT", textStyle.Render(Price(totalHT)), width) + "\n" +
+		infoLine("TVA", textStyle.Render(Price(totalTTC-totalHT)), width) + "\n" +
+		borderStyle.Render(strings.Repeat("─", width)) + "\n" +
+		infoLine("Total TTC", accentStyle.Bold(true).Render(Price(totalTTC)), width) + "\n\n" +
+		shortcut("entrée", "payer "+Price(totalTTC))
+	return "récapitulatif", content
 }

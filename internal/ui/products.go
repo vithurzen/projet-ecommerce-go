@@ -6,130 +6,245 @@ import (
 	"strconv"
 	"strings"
 
-	"charm.land/bubbles/v2/table"
+	"charm.land/bubbles/v2/key"
+	"charm.land/bubbles/v2/spinner"
 	tea "charm.land/bubbletea/v2"
 	"charm.land/huh/v2"
 
 	"ecommerce-go/internal/ui/api"
 )
 
-// searchScreen : recherche de produits (tous les champs sont facultatifs).
-func searchScreen(s *session) screen {
-	var name, description, category, priceHT, priceTTC string
-
-	build := func() *huh.Form {
-		return huh.NewForm(huh.NewGroup(
-			huh.NewInput().Title("Nom").Value(&name),
-			huh.NewInput().Title("Description").Value(&description),
-			huh.NewInput().Title("Catégorie").Value(&category),
-			huh.NewInput().Title("Prix HT exact").Placeholder("30,00").
-				Value(&priceHT).Validate(validPrice),
-			huh.NewInput().Title("Prix TTC exact").Placeholder("36,00").
-				Value(&priceTTC).Validate(validPrice),
-		))
-	}
-
-	// f est déclaré avant l'action pour que la liste puisse revenir sur cet écran
-	var f *formScreen
-
-	action := func() result {
-		ht, _ := centsParam(priceHT)
-		ttc, _ := centsParam(priceTTC)
-
-		list, err := s.client.SearchProducts(name, description, category, ht, ttc)
-		if err != nil {
-			return result{err: err}
-		}
-		if len(list) == 0 {
-			return result{info: "aucun produit trouvé"}
-		}
-		return result{next: newProductsScreen(s, list, f)}
-	}
-
-	f = newFormScreen(s, "recherche", build, action)
-	f.back = func() screen { return homeScreen(s) }
-	return f
+// productFilter contient les critères de recherche (vides = tous les produits).
+type productFilter struct {
+	name, description, category, priceHT, priceTTC string
 }
 
-// productsScreen affiche le résultat d'une recherche dans un tableau.
-type productsScreen struct {
+// summary résume les critères remplis : nom "clavier" · catégorie "audio"
+func (f productFilter) summary() string {
+	var parts []string
+	add := func(label, value string) {
+		if strings.TrimSpace(value) != "" {
+			parts = append(parts, label+" \""+strings.TrimSpace(value)+"\"")
+		}
+	}
+	add("nom", f.name)
+	add("description", f.description)
+	add("catégorie", f.category)
+	add("prix HT", f.priceHT)
+	add("prix TTC", f.priceTTC)
+	return strings.Join(parts, " · ")
+}
+
+// productsMsg est la réponse de la recherche de produits.
+type productsMsg struct {
+	list []api.Product
+	err  error
+}
+
+// catalogScreen est l'onglet catalogue : la liste des produits.
+type catalogScreen struct {
 	session  *session
 	products []api.Product
-	table    table.Model
-	back     screen // formulaire de recherche
+	filter   productFilter
+	grid     *grid
+	loading  bool
+	spinner  spinner.Model
 }
 
-func newProductsScreen(s *session, list []api.Product, back screen) *productsScreen {
-	columns := []table.Column{
-		{Title: "RÉFÉRENCE", Width: 10},
-		{Title: "NOM", Width: 22},
-		{Title: "CATÉGORIE", Width: 12},
-		{Title: alignRight("PRIX TTC", 10), Width: 10},
+func newCatalogScreen(s *session) *catalogScreen {
+	grid := newGrid(
+		column{title: "RÉFÉRENCE", width: 10, style: accentRow},
+		column{title: "NOM"}, // largeur 0 : prend la place restante
+		column{title: "CATÉGORIE", width: 14, optional: true, style: mutedRow},
+		column{title: "PRIX TTC", width: 10, right: true},
+	)
+	return &catalogScreen{session: s, grid: grid, spinner: newSpinner()}
+}
+
+func (c *catalogScreen) Title() string {
+	return "CATALOGUE"
+}
+
+// Init charge les produits qui correspondent au filtre.
+func (c *catalogScreen) Init() tea.Cmd {
+	c.loading = true
+	f := c.filter
+
+	load := func() tea.Msg {
+		ht, _ := centsParam(f.priceHT)
+		ttc, _ := centsParam(f.priceTTC)
+		list, err := c.session.client.SearchProducts(f.name, f.description, f.category, ht, ttc)
+		return productsMsg{list: list, err: err}
 	}
-
-	rows := make([]table.Row, len(list))
-	for i, p := range list {
-		rows[i] = table.Row{p.Reference, p.Name, p.Category, alignRight(Price(p.PriceTTCCents), 10)}
-	}
-
-	return &productsScreen{session: s, products: list, table: newTable(columns, rows), back: back}
+	return tea.Batch(load, c.spinner.Tick)
 }
 
-func (p *productsScreen) Init() tea.Cmd {
-	return nil
-}
+func (c *catalogScreen) Update(msg tea.Msg) (screen, tea.Cmd) {
+	switch msg := msg.(type) {
+	case productsMsg:
+		c.loading = false
+		if msg.err != nil {
+			return c.session.fail(msg.err, nil), nil
+		}
+		c.products = msg.list
+		c.showProducts()
 
-func (p *productsScreen) Update(msg tea.Msg) (screen, tea.Cmd) {
-	if key, ok := msg.(tea.KeyPressMsg); ok {
-		switch key.String() {
-		case "esc":
-			p.session.notice = ""
-			return p.back, nil
-		case "enter":
-			p.session.notice = ""
-			product := p.products[p.table.Cursor()]
-			return addToCartScreen(p.session, product, p), nil
+	case spinner.TickMsg:
+		if c.loading {
+			var cmd tea.Cmd
+			c.spinner, cmd = c.spinner.Update(msg)
+			return nil, cmd
+		}
+
+	case tea.KeyPressMsg:
+		switch {
+		case key.Matches(msg, keys.Search):
+			return searchScreen(c.session, &c.filter), nil
+		case key.Matches(msg, keys.ClearFilter) && c.filtered():
+			c.filter = productFilter{}
+			return nil, c.Init()
+		case key.Matches(msg, keys.Add) && len(c.products) > 0:
+			return addToCartScreen(c.session, c.products[c.grid.cursor]), nil
+		default:
+			c.grid.handleKey(msg) // flèches
 		}
 	}
-
-	var cmd tea.Cmd
-	p.table, cmd = p.table.Update(msg)
-	return p, cmd
+	return nil, nil
 }
 
-func (p *productsScreen) View() string {
-	selected := p.products[p.table.Cursor()]
-	description := mutedStyle.Width(tableWidth).Render(selected.Description)
-
-	hints := shortcut("↑↓", "naviguer") + "   " + shortcut("entrée", "ajouter au panier")
-
-	content := textStyle.Render(p.table.View()) + "\n\n" + description + "\n\n" + hints
-	return WidePanel("produits", content)
+func (c *catalogScreen) Grid() *grid {
+	return c.grid
 }
 
-// addToCartScreen : choix de la quantité avant l'ajout au panier.
-func addToCartScreen(s *session, p api.Product, back screen) screen {
+// filtered indique si une recherche est active.
+func (c *catalogScreen) filtered() bool {
+	return c.filter != (productFilter{})
+}
+
+// Keys : raccourcis du catalogue pour l'aide.
+func (c *catalogScreen) Keys() []key.Binding {
+	bindings := []key.Binding{keys.Search}
+	if len(c.products) > 0 {
+		bindings = append([]key.Binding{keys.Add}, bindings...)
+	}
+	if c.filtered() {
+		bindings = append(bindings, keys.ClearFilter)
+	}
+	return bindings
+}
+
+// showProducts remplit le tableau avec les produits chargés.
+func (c *catalogScreen) showProducts() {
+	rows := make([][]string, len(c.products))
+	for i, p := range c.products {
+		rows[i] = []string{p.Reference, p.Name, p.Category, Price(p.PriceTTCCents)}
+	}
+	c.grid.setRows(rows)
+}
+
+func (c *catalogScreen) Content(width, rows int) string {
+	// Première ligne : le filtre actif, ou "tous les produits"
+	header := mutedStyle.Render("tous les produits")
+	if c.filtered() {
+		header = mutedStyle.Render("filtre : ") + textStyle.Render(c.filter.summary())
+	}
+	header += loadingMark(c.loading, c.spinner.View())
+
+	if len(c.products) == 0 {
+		return header + "\n\n" + mutedStyle.Render("aucun produit")
+	}
+	return header + "\n\n" + c.grid.View(width, rows)
+}
+
+// Detail affiche la fiche du produit sélectionné.
+func (c *catalogScreen) Detail(width int) (string, string) {
+	if len(c.products) == 0 {
+		return "produit", ""
+	}
+	p := c.products[c.grid.cursor]
+
+	content := textStyle.Bold(true).Width(width).Render(p.Name) + "\n" +
+		mutedStyle.Render(p.Category) + "\n\n" +
+		textStyle.Width(width).Render(p.Description) + "\n\n" +
+		infoLine("Prix HT", textStyle.Render(Price(p.PriceHTCents)), width) + "\n" +
+		infoLine("Prix TTC", accentStyle.Bold(true).Render(Price(p.PriceTTCCents)), width) + "\n\n" +
+		shortcut("entrée", "ajouter au panier")
+	return p.Reference, content
+}
+
+// addToCartScreen : fenêtre avec la fiche du produit et la quantité à ajouter (1 par défaut).
+func addToCartScreen(s *session, p api.Product) screen {
 	quantity := "1"
 
 	build := func() *huh.Form {
+		details := p.Category + "\n\n" + p.Description + "\n\n" +
+			"Prix HT  " + Price(p.PriceHTCents) + "\n" +
+			"Prix TTC " + Price(p.PriceTTCCents)
+
 		return huh.NewForm(huh.NewGroup(
+			huh.NewNote().Title(p.Name).Description(details),
 			huh.NewInput().Title("Quantité").
-				Description(p.Name + " · " + Price(p.PriceTTCCents)).
+				// Le total se met à jour pendant la saisie
+				DescriptionFunc(func() string {
+					q, err := strconv.ParseInt(strings.TrimSpace(quantity), 10, 64)
+					if err != nil || q <= 0 {
+						return "Total : -"
+					}
+					return "Total : " + Price(q*p.PriceTTCCents)
+				}, &quantity).
 				Value(&quantity).Validate(validQuantity),
 		))
 	}
 
+	// Au retour sur les onglets, le panier est rechargé (compteur à jour)
 	action := func() result {
 		q, _ := strconv.ParseInt(strings.TrimSpace(quantity), 10, 64)
 		if err := s.client.AddToCart(p.ID, q); err != nil {
 			return result{err: err}
 		}
-		return result{next: back, info: p.Name + " ajouté au panier"}
+		return result{next: s.main, info: p.Name + " ajouté au panier"}
 	}
 
-	f := newFormScreen(s, "ajout au panier", build, action)
-	f.back = func() screen { return back }
+	f := newFormScreen(s, p.Reference, build, action)
+	f.back = func() screen { return s.main }
 	return f
+}
+
+// validQuantity exige un entier supérieur à zéro.
+func validQuantity(value string) error {
+	q, err := strconv.ParseInt(strings.TrimSpace(value), 10, 64)
+	if err != nil || q <= 0 {
+		return errors.New("entier supérieur à zéro")
+	}
+	return nil
+}
+
+// searchScreen : recherche par critères (tous les champs sont facultatifs).
+func searchScreen(s *session, filter *productFilter) screen {
+	// On modifie une copie : esc annule la saisie
+	f := *filter
+
+	build := func() *huh.Form {
+		return huh.NewForm(huh.NewGroup(
+			huh.NewInput().Title("Nom").Value(&f.name),
+			huh.NewInput().Title("Description").Value(&f.description),
+			huh.NewInput().Title("Catégorie").Value(&f.category),
+			huh.NewInput().Title("Prix HT exact").Placeholder("30,00").
+				Value(&f.priceHT).Validate(validPrice),
+			huh.NewInput().Title("Prix TTC exact").Placeholder("36,00").
+				Value(&f.priceTTC).Validate(validPrice),
+		))
+	}
+
+	// Le catalogue se recharge avec le nouveau filtre au retour sur les onglets
+	action := func() result {
+		*filter = f
+		return result{next: s.main}
+	}
+
+	form := newFormScreen(s, "recherche", build, action)
+	form.back = func() screen { return s.main }
+	return form
 }
 
 // centsParam convertit une saisie en euros en centimes : "30,00" -> "3000" ("" si vide).
@@ -150,13 +265,4 @@ func centsParam(text string) (string, error) {
 func validPrice(value string) error {
 	_, err := centsParam(value)
 	return err
-}
-
-// validQuantity exige un entier supérieur à zéro.
-func validQuantity(value string) error {
-	q, err := strconv.ParseInt(strings.TrimSpace(value), 10, 64)
-	if err != nil || q <= 0 {
-		return errors.New("entier supérieur à zéro")
-	}
-	return nil
 }

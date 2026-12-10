@@ -1,6 +1,7 @@
 package ui
 
 import (
+	"charm.land/bubbles/v2/key"
 	"charm.land/bubbles/v2/spinner"
 	tea "charm.land/bubbletea/v2"
 	"charm.land/huh/v2"
@@ -37,7 +38,7 @@ func newFormScreen(s *session, title string, build func() *huh.Form, action func
 		title:   title,
 		build:   build,
 		action:  action,
-		spinner: spinner.New(spinner.WithSpinner(spinner.MiniDot), spinner.WithStyle(accentStyle)),
+		spinner: newSpinner(),
 	}
 	f.reset()
 	return f
@@ -61,8 +62,7 @@ func (f *formScreen) Update(msg tea.Msg) (screen, tea.Cmd) {
 		}
 
 	case tea.KeyPressMsg:
-		if msg.String() == "esc" && f.back != nil && !f.loading {
-			f.session.notice = ""
+		if key.Matches(msg, keys.Back) && f.back != nil && !f.loading {
 			return f.back(), nil
 		}
 	}
@@ -84,6 +84,19 @@ func (f *formScreen) Update(msg tea.Msg) (screen, tea.Cmd) {
 	return f, cmd
 }
 
+// ShortHelp : raccourcis des formulaires pour la barre d'état.
+func (f *formScreen) ShortHelp() []key.Binding {
+	bindings := []key.Binding{keys.Submit, keys.NextField}
+	if f.back != nil {
+		bindings = append(bindings, keys.Back)
+	}
+	return append(bindings, keys.Quit)
+}
+
+func (f *formScreen) FullHelp() [][]key.Binding {
+	return [][]key.Binding{f.ShortHelp()}
+}
+
 // handleResult applique la réponse de l'action.
 func (f *formScreen) handleResult(r result) (screen, tea.Cmd) {
 	f.loading = false
@@ -94,23 +107,18 @@ func (f *formScreen) handleResult(r result) (screen, tea.Cmd) {
 	}
 
 	if r.err != nil {
-		s.notice = r.err.Error()
-		s.noticeErr = true
-
-		// Session expirée : retour à l'accueil
-		if api.IsUnauthorized(r.err) && s.me.ID != 0 {
-			s.me = api.Me{}
-			s.client.SetToken("")
-			s.notice = "session expirée, reconnectez-vous"
-			return startScreen(s), nil
+		// Session expirée : retour à l'écran d'accès
+		if next := s.fail(r.err, f); next != f {
+			return next, nil
 		}
 
 		// On recrée le formulaire pour pouvoir corriger
 		return f, f.reset()
 	}
 
-	s.notice = r.info
-	s.noticeErr = false
+	if r.info != "" {
+		s.inform(r.info)
+	}
 	if r.me != nil {
 		s.me = *r.me
 	}

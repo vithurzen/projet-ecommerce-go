@@ -5,88 +5,136 @@ import (
 	"math"
 	"strings"
 
-	"charm.land/bubbles/v2/table"
+	"charm.land/bubbles/v2/key"
+	"charm.land/bubbles/v2/spinner"
 	tea "charm.land/bubbletea/v2"
+	"charm.land/lipgloss/v2"
 
 	"ecommerce-go/internal/ui/api"
 )
 
-// openOrders charge les commandes du compte connecté puis les affiche.
-func openOrders(s *session) result {
-	list, err := s.client.MyOrders(s.me.ID)
-	if err != nil {
-		return result{err: err}
-	}
-	if len(list) == 0 {
-		return result{info: "aucune commande"}
-	}
-	return result{next: newOrdersScreen(s, list)}
+// ordersMsg est la réponse du chargement des commandes.
+type ordersMsg struct {
+	list []api.Order
+	err  error
 }
 
-// ordersScreen affiche la liste des commandes dans un tableau.
+// ordersScreen est l'onglet des commandes du client.
 type ordersScreen struct {
 	session *session
 	orders  []api.Order
-	table   table.Model
+	grid    *grid
+	loading bool
+	spinner spinner.Model
 }
 
-func newOrdersScreen(s *session, list []api.Order) *ordersScreen {
-	columns := []table.Column{
-		{Title: "RÉFÉRENCE", Width: 10},
-		{Title: "DATE", Width: 16},
-		{Title: "STATUT", Width: 14},
-		{Title: alignRight("TOTAL TTC", 12), Width: 12},
-	}
+func newOrdersScreen(s *session) *ordersScreen {
+	o := &ordersScreen{session: s, spinner: newSpinner()}
+	o.grid = newGrid(
+		column{title: "RÉFÉRENCE", width: 10, style: accentRow},
+		column{title: "DATE", width: 16, optional: true, style: mutedRow},
+		// Chaque statut a sa couleur
+		column{title: "STATUT", style: func(row int) lipgloss.Style { // prend la place restante
+			return statusStyle(o.orders[row].Status)
+		}},
+		column{title: "TOTAL TTC", width: 10, right: true},
+	)
+	return o
+}
 
-	rows := make([]table.Row, len(list))
-	for i, o := range list {
-		rows[i] = table.Row{
-			o.Reference,
-			shortDate(o.CreatedAt),
-			"[" + statusLabels[o.Status] + "]",
-			alignRight(Euros(o.TotalTTC), 12),
-		}
-	}
-
-	return &ordersScreen{session: s, orders: list, table: newTable(columns, rows)}
+func (o *ordersScreen) Title() string {
+	return "COMMANDES"
 }
 
 func (o *ordersScreen) Init() tea.Cmd {
-	return nil
+	o.loading = true
+	s := o.session
+	load := func() tea.Msg {
+		list, err := s.client.MyOrders(s.me.ID)
+		return ordersMsg{list: list, err: err}
+	}
+	return tea.Batch(load, o.spinner.Tick)
 }
 
 func (o *ordersScreen) Update(msg tea.Msg) (screen, tea.Cmd) {
-	if key, ok := msg.(tea.KeyPressMsg); ok {
-		switch key.String() {
-		case "esc":
-			o.session.notice = ""
-			return homeScreen(o.session), nil
-		case "enter":
-			o.session.notice = ""
-			return newOrderScreen(o.session, o.orders[o.table.Cursor()], o), nil
+	switch msg := msg.(type) {
+	case ordersMsg:
+		o.loading = false
+		if msg.err != nil {
+			return o.session.fail(msg.err, nil), nil
+		}
+		o.orders = msg.list
+		o.showOrders()
+
+	case spinner.TickMsg:
+		if o.loading {
+			var cmd tea.Cmd
+			o.spinner, cmd = o.spinner.Update(msg)
+			return nil, cmd
+		}
+
+	case tea.KeyPressMsg:
+		if key.Matches(msg, keys.Detail) && len(o.orders) > 0 {
+			return newOrderScreen(o.session, o.orders[o.grid.cursor]), nil
+		}
+		o.grid.handleKey(msg) // flèches
+	}
+	return nil, nil
+}
+
+func (o *ordersScreen) Grid() *grid {
+	return o.grid
+}
+
+// Keys : raccourcis des commandes pour l'aide.
+func (o *ordersScreen) Keys() []key.Binding {
+	if len(o.orders) == 0 {
+		return nil
+	}
+	return []key.Binding{keys.Detail}
+}
+
+// showOrders remplit le tableau (les commandes arrivent de la plus récente à la plus ancienne).
+func (o *ordersScreen) showOrders() {
+	rows := make([][]string, len(o.orders))
+	for i, order := range o.orders {
+		rows[i] = []string{
+			order.Reference,
+			shortDate(order.CreatedAt),
+			statusLabel(order.Status),
+			Euros(order.TotalTTC),
 		}
 	}
-
-	var cmd tea.Cmd
-	o.table, cmd = o.table.Update(msg)
-	return o, cmd
+	o.grid.setRows(rows)
 }
 
-func (o *ordersScreen) View() string {
-	hints := shortcut("↑↓", "naviguer") + "   " + shortcut("entrée", "détail")
-	content := textStyle.Render(o.table.View()) + "\n\n" + hints
-	return WidePanel("mes commandes", content)
+func (o *ordersScreen) Content(width, rows int) string {
+	mark := loadingMark(o.loading, o.spinner.View())
+
+	if len(o.orders) == 0 {
+		return mutedStyle.Render("aucune commande pour le moment") + mark
+	}
+
+	return o.grid.View(width, rows) + mark
 }
 
-// orderScreen affiche le détail d'une commande.
+// Detail affiche la commande sélectionnée.
+func (o *ordersScreen) Detail(width int) (string, string) {
+	if len(o.orders) == 0 {
+		return "commande", ""
+	}
+	order := o.orders[o.grid.cursor]
+	return order.Reference, orderDetail(order, width)
+}
+
+// orderScreen affiche le détail d'une commande en plein écran.
 type orderScreen struct {
 	session *session
 	order   api.Order
-	back    screen
 }
 
-func newOrderScreen(s *session, order api.Order, back screen) *orderScreen {
-	return &orderScreen{session: s, order: order, back: back}
+func newOrderScreen(s *session, order api.Order) *orderScreen {
+	return &orderScreen{session: s, order: order}
 }
 
 func (o *orderScreen) Init() tea.Cmd {
@@ -94,35 +142,90 @@ func (o *orderScreen) Init() tea.Cmd {
 }
 
 func (o *orderScreen) Update(msg tea.Msg) (screen, tea.Cmd) {
-	if key, ok := msg.(tea.KeyPressMsg); ok && key.String() == "esc" {
-		o.session.notice = ""
-		return o.back, nil
+	if k, ok := msg.(tea.KeyPressMsg); ok && key.Matches(k, keys.Back) {
+		return o.session.main, nil
 	}
 	return o, nil
 }
 
-func (o *orderScreen) View() string {
-	order := o.order
+func (o *orderScreen) ShortHelp() []key.Binding {
+	return []key.Binding{keys.Back, keys.Quit}
+}
 
-	// En-tête : référence, statut et date
-	header := accentStyle.Render(order.Reference) + "  " + StatusBadge(order.Status) +
-		"  " + mutedStyle.Render(shortDate(order.CreatedAt))
+func (o *orderScreen) FullHelp() [][]key.Binding {
+	return [][]key.Binding{o.ShortHelp()}
+}
+
+func (o *orderScreen) View() string {
+	return WidePanel(o.order.Reference, orderDetail(o.order, tableWidth))
+}
+
+// orderDetail décrit une commande : statut, date, articles et total.
+func orderDetail(order api.Order, width int) string {
+	header := mutedStyle.Render("passée le "+shortDate(order.CreatedAt)) + "\n\n"
 	if order.Status == "cancelled" {
-		header += "\n" + errorStyle.Render("raison : "+order.CancelReason)
+		header += StatusBadge(order.Status) + "\n" + errorStyle.Width(width).Render("raison : "+order.CancelReason)
+	} else {
+		header += orderTimeline(order.Status)
 	}
 
-	// Une ligne par article : nom, quantité × prix unitaire, total de la ligne
+	// Deux lignes par article : le nom, puis quantité × prix unitaire et total de la ligne
 	var lines []string
 	for _, item := range order.Items {
-		lineTotal := item.UnitPriceTTC * float64(item.Quantity)
-		lines = append(lines, fmt.Sprintf("%-28.28s %4d × %9s %10s",
-			item.ProductName, item.Quantity, Euros(item.UnitPriceTTC), Euros(lineTotal)))
+		lineTotal := Euros(item.UnitPriceTTC * float64(item.Quantity))
+		quantity := fmt.Sprintf("  %d × %s", item.Quantity, Euros(item.UnitPriceTTC))
+		lines = append(lines,
+			textStyle.Render(fit(item.ProductName, width, false)),
+			mutedStyle.Render(quantity)+alignRight(textStyle.Render(lineTotal), width-lipgloss.Width(quantity)))
 	}
 
-	total := alignRight(mutedStyle.Render("TOTAL TTC  ")+accentStyle.Render(Euros(order.TotalTTC)), tableWidth)
+	total := alignRight(mutedStyle.Render("TOTAL TTC  ")+accentStyle.Bold(true).Render(Euros(order.TotalTTC)), width)
 
-	content := header + "\n\n" + textStyle.Render(strings.Join(lines, "\n")) + "\n\n" + total
-	return WidePanel("commande", content)
+	return header + "\n\n" + strings.Join(lines, "\n") + "\n\n" + total
+}
+
+// Étapes d'une commande, dans l'ordre.
+var orderSteps = []string{"pending", "paid", "shipping", "delivered"}
+
+// orderTimeline dessine l'avancement de la commande :
+//
+//	● EN ATTENTE
+//	│
+//	◉ PAYÉ          <- étape actuelle
+//	│
+//	○ EN LIVRAISON  <- étapes à venir
+func orderTimeline(status string) string {
+	// Position de l'étape actuelle
+	current := 0
+	for i, step := range orderSteps {
+		if step == status {
+			current = i
+		}
+	}
+
+	doneStyle := lipgloss.NewStyle().Foreground(colorAccentDim)
+	var lines []string
+	for i, step := range orderSteps {
+		label := statusLabels[step]
+		switch {
+		case i < current: // étape passée
+			lines = append(lines, doneStyle.Render("●")+" "+textStyle.Render(label))
+		case i == current: // étape actuelle
+			lines = append(lines, accentStyle.Render("◉")+" "+accentStyle.Bold(true).Render(label))
+		default: // étape à venir
+			lines = append(lines, borderStyle.Render("○")+" "+mutedStyle.Render(label))
+		}
+
+		// Trait vers l'étape suivante : vert si elle est atteinte
+		if i < len(orderSteps)-1 {
+			if i < current {
+				lines = append(lines, doneStyle.Render("│"))
+			} else {
+				lines = append(lines, borderStyle.Render("│"))
+			}
+		}
+	}
+	return strings.Join(lines, "\n")
 }
 
 // Euros formate un montant en euros : 30.5 -> "30,50 €"

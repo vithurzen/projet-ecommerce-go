@@ -4,7 +4,7 @@ import (
 	"fmt"
 	"strings"
 
-	"charm.land/bubbles/v2/table"
+	"charm.land/bubbles/v2/spinner"
 	"charm.land/huh/v2"
 	"charm.land/lipgloss/v2"
 )
@@ -58,6 +58,10 @@ var (
 				Bold(true).
 				Padding(0, 1)
 	adminBadgeStyle = clientBadgeStyle.Background(colorError)
+
+	// Onglets : l'onglet actif est surligné
+	tabStyle       = lipgloss.NewStyle().Foreground(colorMuted).Padding(0, 1)
+	activeTabStyle = tabStyle.Foreground(colorBackground).Background(colorAccentDim).Bold(true)
 )
 
 const logo = `  ▄▄█████▄▄
@@ -119,9 +123,13 @@ func formTheme(isDark bool) *huh.Styles {
 	t.Focused.BlurredButton = t.Focused.BlurredButton.Foreground(colorMuted).Background(colorSelected)
 	t.Focused.Next = t.Focused.FocusedButton
 	t.Focused.TextInput.Cursor = t.Focused.TextInput.Cursor.Foreground(colorAccent)
-	t.Focused.TextInput.Prompt = lipgloss.NewStyle().Foreground(colorAccent).SetString("› ")
+	t.Focused.TextInput.Prompt = lipgloss.NewStyle().Foreground(colorAccent)
 	t.Focused.TextInput.Text = t.Focused.TextInput.Text.Foreground(colorText)
 	t.Focused.TextInput.Placeholder = t.Focused.TextInput.Placeholder.Foreground(colorMuted)
+
+	// Notes (fiche produit) : texte gris clair, titre en gras, sans le blanc par défaut du terminal
+	t.Focused.Card = t.Focused.Base.Foreground(colorText)
+	t.Focused.NoteTitle = lipgloss.NewStyle().Foreground(colorText).Bold(true)
 
 	// Champs inactifs : même style, en plus discret
 	t.Blurred = t.Focused
@@ -132,28 +140,15 @@ func formTheme(isDark bool) *huh.Styles {
 	return t
 }
 
-// newTable crée un tableau Bubbles aux couleurs du thème.
-func newTable(columns []table.Column, rows []table.Row) table.Model {
-	styles := table.DefaultStyles()
-	styles.Header = styles.Header.
-		Foreground(colorMuted).
-		BorderStyle(lipgloss.NormalBorder()).
-		BorderBottom(true).
-		BorderForeground(colorBorder)
-	styles.Selected = lipgloss.NewStyle().
-		Foreground(colorAccent).
-		Background(colorSelected).
-		Bold(true)
+// newSpinner crée le spinner affiché pendant les appels HTTP.
+func newSpinner() spinner.Model {
+	return spinner.New(spinner.WithSpinner(spinner.MiniDot), spinner.WithStyle(accentStyle))
+}
 
-	// Les styles passent avant la hauteur : la hauteur de l'en-tête en dépend
-	return table.New(
-		table.WithColumns(columns),
-		table.WithRows(rows),
-		table.WithStyles(styles),
-		table.WithWidth(tableWidth),
-		table.WithHeight(min(len(rows), 10)+2), // +2 pour l'en-tête et sa bordure
-		table.WithFocused(true),
-	)
+// infoLine affiche un libellé à gauche et une valeur à droite :
+// Total HT            242,51 €
+func infoLine(label, value string, width int) string {
+	return mutedStyle.Render(label) + alignRight(value, width-lipgloss.Width(label))
 }
 
 // alignRight complète un texte par la gauche pour l'aligner à droite.
@@ -175,24 +170,31 @@ var statusLabels = map[string]string{
 	"cancelled": "ANNULÉ",
 }
 
-// StatusBadge affiche un statut en couleur : [PAYÉ]
-func StatusBadge(status string) string {
+// statusStyle donne la couleur d'un statut de commande.
+func statusStyle(status string) lipgloss.Style {
+	switch status {
+	case "pending":
+		return lipgloss.NewStyle().Foreground(colorWarning)
+	case "paid":
+		return accentStyle
+	case "shipping":
+		return lipgloss.NewStyle().Foreground(colorAccentDim)
+	case "cancelled":
+		return errorStyle
+	}
+	return textStyle
+}
+
+// statusLabel donne le libellé d'un statut : [PAYÉ]
+func statusLabel(status string) string {
 	label, ok := statusLabels[status]
 	if !ok {
 		label = strings.ToUpper(status)
 	}
+	return "[" + label + "]"
+}
 
-	style := textStyle
-	switch status {
-	case "pending":
-		style = lipgloss.NewStyle().Foreground(colorWarning)
-	case "paid":
-		style = accentStyle
-	case "shipping":
-		style = lipgloss.NewStyle().Foreground(colorAccentDim)
-	case "cancelled":
-		style = errorStyle
-	}
-
-	return style.Bold(true).Render("[" + label + "]")
+// StatusBadge affiche un statut en couleur : [PAYÉ]
+func StatusBadge(status string) string {
+	return statusStyle(status).Bold(true).Render(statusLabel(status))
 }

@@ -11,7 +11,7 @@ import (
 )
 
 // paymentScreen : saisie de la carte bancaire pour payer le panier.
-func paymentScreen(s *session, total int64, back screen) screen {
+func paymentScreen(s *session, total int64) screen {
 	var card api.Card
 
 	build := func() *huh.Form {
@@ -34,14 +34,14 @@ func paymentScreen(s *session, total int64, back screen) screen {
 		if err != nil {
 			return result{err: err}
 		}
-		return result{
-			next: newOrderScreen(s, receipt.Order, homeScreen(s)),
-			info: "paiement accepté",
-		}
+
+		// Après le paiement, on affiche l'onglet des commandes
+		s.main.active = ordersTab
+		return result{next: s.main, info: "paiement accepté · " + receipt.Order.Reference}
 	}
 
 	f := newFormScreen(s, "paiement", build, action)
-	f.back = func() screen { return back }
+	f.back = func() screen { return s.main }
 	return f
 }
 
