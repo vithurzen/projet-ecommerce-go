@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"strings"
 
+	"charm.land/bubbles/v2/spinner"
 	"charm.land/bubbles/v2/table"
 	"charm.land/huh/v2"
 	"charm.land/lipgloss/v2"
@@ -58,6 +59,10 @@ var (
 				Bold(true).
 				Padding(0, 1)
 	adminBadgeStyle = clientBadgeStyle.Background(colorError)
+
+	// Onglets : l'onglet actif est surligné
+	tabStyle       = lipgloss.NewStyle().Foreground(colorMuted).Padding(0, 1)
+	activeTabStyle = tabStyle.Foreground(colorBackground).Background(colorAccentDim).Bold(true)
 )
 
 const logo = `  ▄▄█████▄▄
@@ -132,8 +137,8 @@ func formTheme(isDark bool) *huh.Styles {
 	return t
 }
 
-// newTable crée un tableau Bubbles aux couleurs du thème.
-func newTable(columns []table.Column, rows []table.Row) table.Model {
+// newTable crée un tableau Bubbles vide aux couleurs du thème.
+func newTable(columns []table.Column) table.Model {
 	styles := table.DefaultStyles()
 	styles.Header = styles.Header.
 		Foreground(colorMuted).
@@ -145,15 +150,23 @@ func newTable(columns []table.Column, rows []table.Row) table.Model {
 		Background(colorSelected).
 		Bold(true)
 
-	// Les styles passent avant la hauteur : la hauteur de l'en-tête en dépend
 	return table.New(
 		table.WithColumns(columns),
-		table.WithRows(rows),
 		table.WithStyles(styles),
 		table.WithWidth(tableWidth),
-		table.WithHeight(min(len(rows), 10)+2), // +2 pour l'en-tête et sa bordure
 		table.WithFocused(true),
 	)
+}
+
+// setRows remplit un tableau et adapte sa hauteur (10 lignes au plus).
+func setRows(t *table.Model, rows []table.Row) {
+	t.SetRows(rows)
+	t.SetHeight(min(len(rows), 10) + 2) // +2 pour l'en-tête et sa bordure
+}
+
+// newSpinner crée le spinner affiché pendant les appels HTTP.
+func newSpinner() spinner.Model {
+	return spinner.New(spinner.WithSpinner(spinner.MiniDot), spinner.WithStyle(accentStyle))
 }
 
 // alignRight complète un texte par la gauche pour l'aligner à droite.

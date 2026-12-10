@@ -37,7 +37,7 @@ func newFormScreen(s *session, title string, build func() *huh.Form, action func
 		title:   title,
 		build:   build,
 		action:  action,
-		spinner: spinner.New(spinner.WithSpinner(spinner.MiniDot), spinner.WithStyle(accentStyle)),
+		spinner: newSpinner(),
 	}
 	f.reset()
 	return f
@@ -94,15 +94,9 @@ func (f *formScreen) handleResult(r result) (screen, tea.Cmd) {
 	}
 
 	if r.err != nil {
-		s.notice = r.err.Error()
-		s.noticeErr = true
-
-		// Session expirée : retour à l'accueil
-		if api.IsUnauthorized(r.err) && s.me.ID != 0 {
-			s.me = api.Me{}
-			s.client.SetToken("")
-			s.notice = "session expirée, reconnectez-vous"
-			return startScreen(s), nil
+		// Session expirée : retour à l'écran d'accès
+		if next := s.fail(r.err, f); next != f {
+			return next, nil
 		}
 
 		// On recrée le formulaire pour pouvoir corriger

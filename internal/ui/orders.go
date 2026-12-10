@@ -5,65 +5,75 @@ import (
 	"math"
 	"strings"
 
+	"charm.land/bubbles/v2/spinner"
 	"charm.land/bubbles/v2/table"
 	tea "charm.land/bubbletea/v2"
 
 	"ecommerce-go/internal/ui/api"
 )
 
-// openOrders charge les commandes du compte connecté puis les affiche.
-func openOrders(s *session) result {
-	list, err := s.client.MyOrders(s.me.ID)
-	if err != nil {
-		return result{err: err}
-	}
-	if len(list) == 0 {
-		return result{info: "aucune commande"}
-	}
-	return result{next: newOrdersScreen(s, list)}
+// ordersMsg est la réponse du chargement des commandes.
+type ordersMsg struct {
+	list []api.Order
+	err  error
 }
 
-// ordersScreen affiche la liste des commandes dans un tableau.
+// ordersScreen est l'onglet des commandes du client.
 type ordersScreen struct {
 	session *session
 	orders  []api.Order
 	table   table.Model
+	loading bool
+	spinner spinner.Model
 }
 
-func newOrdersScreen(s *session, list []api.Order) *ordersScreen {
+func newOrdersScreen(s *session) *ordersScreen {
 	columns := []table.Column{
 		{Title: "RÉFÉRENCE", Width: 10},
 		{Title: "DATE", Width: 16},
 		{Title: "STATUT", Width: 14},
 		{Title: alignRight("TOTAL TTC", 12), Width: 12},
 	}
+	return &ordersScreen{session: s, table: newTable(columns), spinner: newSpinner()}
+}
 
-	rows := make([]table.Row, len(list))
-	for i, o := range list {
-		rows[i] = table.Row{
-			o.Reference,
-			shortDate(o.CreatedAt),
-			"[" + statusLabels[o.Status] + "]",
-			alignRight(Euros(o.TotalTTC), 12),
-		}
-	}
-
-	return &ordersScreen{session: s, orders: list, table: newTable(columns, rows)}
+func (o *ordersScreen) Title() string {
+	return "COMMANDES"
 }
 
 func (o *ordersScreen) Init() tea.Cmd {
-	return nil
+	o.loading = true
+	s := o.session
+	load := func() tea.Msg {
+		list, err := s.client.MyOrders(s.me.ID)
+		return ordersMsg{list: list, err: err}
+	}
+	return tea.Batch(load, o.spinner.Tick)
 }
 
 func (o *ordersScreen) Update(msg tea.Msg) (screen, tea.Cmd) {
-	if key, ok := msg.(tea.KeyPressMsg); ok {
-		switch key.String() {
-		case "esc":
+	switch msg := msg.(type) {
+	case ordersMsg:
+		o.loading = false
+		if msg.err != nil {
+			return o.session.fail(msg.err, o), nil
+		}
+		o.orders = msg.list
+		o.showOrders()
+		return o, nil
+
+	case spinner.TickMsg:
+		if !o.loading {
+			return o, nil
+		}
+		var cmd tea.Cmd
+		o.spinner, cmd = o.spinner.Update(msg)
+		return o, cmd
+
+	case tea.KeyPressMsg:
+		if msg.String() == "enter" && len(o.orders) > 0 {
 			o.session.notice = ""
-			return homeScreen(o.session), nil
-		case "enter":
-			o.session.notice = ""
-			return newOrderScreen(o.session, o.orders[o.table.Cursor()], o), nil
+			return newOrderScreen(o.session, o.orders[o.table.Cursor()]), nil
 		}
 	}
 
@@ -72,21 +82,40 @@ func (o *ordersScreen) Update(msg tea.Msg) (screen, tea.Cmd) {
 	return o, cmd
 }
 
+// showOrders remplit le tableau (les commandes arrivent de la plus récente à la plus ancienne).
+func (o *ordersScreen) showOrders() {
+	rows := make([]table.Row, len(o.orders))
+	for i, order := range o.orders {
+		rows[i] = table.Row{
+			order.Reference,
+			shortDate(order.CreatedAt),
+			"[" + statusLabels[order.Status] + "]",
+			alignRight(Euros(order.TotalTTC), 12),
+		}
+	}
+	setRows(&o.table, rows)
+}
+
 func (o *ordersScreen) View() string {
+	mark := loadingMark(o.loading, o.spinner.View())
+
+	if len(o.orders) == 0 {
+		return WidePanel("commandes", mutedStyle.Render("aucune commande pour le moment")+mark)
+	}
+
 	hints := shortcut("↑↓", "naviguer") + "   " + shortcut("entrée", "détail")
-	content := textStyle.Render(o.table.View()) + "\n\n" + hints
-	return WidePanel("mes commandes", content)
+	content := textStyle.Render(o.table.View()) + mark + "\n\n" + hints
+	return WidePanel("commandes", content)
 }
 
 // orderScreen affiche le détail d'une commande.
 type orderScreen struct {
 	session *session
 	order   api.Order
-	back    screen
 }
 
-func newOrderScreen(s *session, order api.Order, back screen) *orderScreen {
-	return &orderScreen{session: s, order: order, back: back}
+func newOrderScreen(s *session, order api.Order) *orderScreen {
+	return &orderScreen{session: s, order: order}
 }
 
 func (o *orderScreen) Init() tea.Cmd {
@@ -95,8 +124,7 @@ func (o *orderScreen) Init() tea.Cmd {
 
 func (o *orderScreen) Update(msg tea.Msg) (screen, tea.Cmd) {
 	if key, ok := msg.(tea.KeyPressMsg); ok && key.String() == "esc" {
-		o.session.notice = ""
-		return o.back, nil
+		return o.session.main, nil
 	}
 	return o, nil
 }

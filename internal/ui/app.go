@@ -23,6 +23,28 @@ type session struct {
 	me        api.Me // compte connecté (ID 0 si personne)
 	notice    string // message affiché sous l'écran
 	noticeErr bool
+	main      *tabsScreen // écran à onglets du client connecté
+}
+
+// inform affiche un message de succès sous l'écran.
+func (s *session) inform(text string) {
+	s.notice = text
+	s.noticeErr = false
+}
+
+// fail affiche une erreur et renvoie l'écran à afficher ensuite :
+// l'écran courant, ou l'écran d'accès si la session a expiré.
+func (s *session) fail(err error, current screen) screen {
+	s.notice = err.Error()
+	s.noticeErr = true
+
+	if api.IsUnauthorized(err) && s.me.ID != 0 {
+		s.me = api.Me{}
+		s.client.SetToken("")
+		s.notice = "session expirée, reconnectez-vous"
+		return startScreen(s)
+	}
+	return current
 }
 
 // App est le modèle Bubble Tea racine.
@@ -120,9 +142,15 @@ func (a *App) statusBar() string {
 		user = badge + " " + textStyle.Render(a.session.me.Email)
 	}
 
+	// Raccourcis globaux : onglets ou formulaires
 	keys := shortcut("entrée", "valider") + "   " +
 		shortcut("esc", "retour") + "   " +
 		shortcut("ctrl+c", "quitter")
+	if _, ok := a.screen.(*tabsScreen); ok {
+		keys = shortcut("tab", "onglet suivant") + "   " +
+			shortcut("ctrl+d", "déconnexion") + "   " +
+			shortcut("ctrl+c", "quitter")
+	}
 
 	// Espace pour coller les raccourcis à droite
 	gap := max(a.width-2-lipgloss.Width(user)-lipgloss.Width(keys), 2)

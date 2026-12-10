@@ -82,7 +82,7 @@ func loginScreen(s *session) screen {
 			return result{err: errors.New("accès réservé aux administrateurs")}
 		}
 
-		return result{next: homeScreen(s), me: &me, info: "connexion établie"}
+		return result{next: mainScreen(s), me: &me, info: "connexion établie"}
 	}
 
 	f := newFormScreen(s, "connexion", build, action)
@@ -194,7 +194,7 @@ func resetScreen(s *session, email string) screen {
 	return f
 }
 
-// homeScreen est le menu principal une fois connecté.
+// homeScreen est le menu de l'administrateur une fois connecté.
 func homeScreen(s *session) screen {
 	var choice string
 
@@ -202,19 +202,16 @@ func homeScreen(s *session) screen {
 		return huh.NewForm(huh.NewGroup(
 			huh.NewSelect[string]().
 				Title("Menu principal").
-				Options(homeOptions(s)...).
+				Options(
+					huh.NewOption("Se déconnecter", "logout"),
+					huh.NewOption("Quitter", "quit"),
+				).
 				Value(&choice),
 		))
 	}
 
 	action := func() result {
 		switch choice {
-		case "catalogue":
-			return result{next: searchScreen(s)}
-		case "panier":
-			return openCart(s, "")
-		case "commandes":
-			return openOrders(s)
 		case "logout":
 			s.client.Logout()
 			return result{next: authMenu(s), me: &api.Me{}, info: "déconnecté"}
@@ -232,22 +229,6 @@ func validPassword(value string) error {
 		return errors.New("entre 8 et 72 caractères")
 	}
 	return nil
-}
-
-// homeOptions donne les choix du menu principal selon l'application.
-func homeOptions(s *session) []huh.Option[string] {
-	var options []huh.Option[string]
-	if !s.admin {
-		options = append(options,
-			huh.NewOption("Catalogue", "catalogue"),
-			huh.NewOption("Panier", "panier"),
-			huh.NewOption("Mes commandes", "commandes"),
-		)
-	}
-	return append(options,
-		huh.NewOption("Se déconnecter", "logout"),
-		huh.NewOption("Quitter", "quit"),
-	)
 }
 
 // required refuse un champ vide.
