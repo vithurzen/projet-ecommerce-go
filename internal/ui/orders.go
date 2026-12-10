@@ -100,12 +100,12 @@ func (o *ordersScreen) View() string {
 	mark := loadingMark(o.loading, o.spinner.View())
 
 	if len(o.orders) == 0 {
-		return WidePanel("commandes", mutedStyle.Render("aucune commande pour le moment")+mark)
+		return mutedStyle.Render("aucune commande pour le moment") + mark
 	}
 
 	hints := shortcut("↑↓", "naviguer") + "   " + shortcut("entrée", "détail")
 	content := textStyle.Render(o.table.View()) + mark + "\n\n" + hints
-	return WidePanel("commandes", content)
+	return content
 }
 
 // orderScreen affiche le détail d'une commande.

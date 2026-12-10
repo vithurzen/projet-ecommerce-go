@@ -142,7 +142,7 @@ func (c *catalogScreen) View() string {
 	}
 
 	if len(c.products) == 0 {
-		return WidePanel("catalogue", header+"\n\n"+mutedStyle.Render("aucun produit")+"\n\n"+hints)
+		return header + "\n\n" + mutedStyle.Render("aucun produit") + "\n\n" + hints
 	}
 
 	selected := c.products[c.table.Cursor()]
@@ -150,7 +150,7 @@ func (c *catalogScreen) View() string {
 	hints = shortcut("↑↓", "naviguer") + "   " + shortcut("entrée", "ajouter au panier") + "   " + hints
 
 	content := header + "\n\n" + textStyle.Render(c.table.View()) + "\n\n" + description + "\n\n" + hints
-	return WidePanel("catalogue", content)
+	return content
 }
 
 // addToCart ajoute un exemplaire du produit puis recharge le panier.

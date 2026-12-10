@@ -152,7 +152,7 @@ func (c *cartScreen) View() string {
 	if len(c.cart.Items) == 0 {
 		content := mutedStyle.Render("votre panier est vide") + mark + "\n\n" +
 			shortcut("1", "aller au catalogue")
-		return WidePanel("panier", content)
+		return content
 	}
 
 	reference := accentStyle.Render(c.cart.Reference) + mark
@@ -162,5 +162,5 @@ func (c *cartScreen) View() string {
 		shortcut("entrée", "payer "+Price(c.cart.TotalTTCCents))
 
 	content := reference + "\n\n" + textStyle.Render(c.table.View()) + "\n\n" + total + "\n\n" + hints
-	return WidePanel("panier", content)
+	return content
 }

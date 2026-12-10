@@ -12,6 +12,7 @@ import (
 )
 
 // tab est un onglet de l'écran principal (catalogue, panier...).
+// Son View renvoie seulement le contenu : le cadre est dessiné par tabsScreen.
 type tab interface {
 	screen
 	Title() string
@@ -124,7 +125,16 @@ func (t *tabsScreen) View() string {
 	}
 
 	bar := lipgloss.NewStyle().Width(widePanelWidth).Render(strings.Join(titles, " "))
-	return bar + "\n\n" + t.tabs[t.active].View()
+
+	// Tous les cadres ont la hauteur du plus grand contenu : rien ne bouge en changeant d'onglet
+	height := 0
+	for _, tb := range t.tabs {
+		height = max(height, lipgloss.Height(tb.View()))
+	}
+	active := t.tabs[t.active]
+	content := lipgloss.NewStyle().Height(height).Render(active.View())
+
+	return bar + "\n\n" + WidePanel(active.Title(), content)
 }
 
 // loadingMark affiche le spinner pendant un appel HTTP.

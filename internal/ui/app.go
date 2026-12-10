@@ -101,17 +101,16 @@ func (a *App) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 }
 
 func (a *App) View() tea.View {
-	// Logo, panneau et message, centrés au milieu de l'écran
-	center := lipgloss.JoinVertical(lipgloss.Center,
-		Logo(),
-		"",
-		a.screen.View(),
-		a.noticeView(),
-	)
-	body := lipgloss.Place(a.width, a.height-2, lipgloss.Center, lipgloss.Center, center)
+	// Logo fixe en haut de l'écran
+	logo := lipgloss.PlaceHorizontal(a.width, lipgloss.Center, "\n"+Logo())
+
+	// Panneau et message centrés dans l'espace restant (au-dessus de la barre d'état)
+	content := lipgloss.JoinVertical(lipgloss.Center, a.screen.View(), a.noticeView())
+	free := max(a.height-2-lipgloss.Height(logo), 0)
+	body := lipgloss.Place(a.width, free, lipgloss.Center, lipgloss.Center, content)
 
 	// Barre d'état collée en bas
-	view := tea.NewView(body + "\n" + a.statusBar())
+	view := tea.NewView(logo + "\n" + body + "\n" + a.statusBar())
 	view.AltScreen = true
 	view.BackgroundColor = colorBackground
 	return view
