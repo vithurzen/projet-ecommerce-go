@@ -3,6 +3,8 @@ package ui
 import (
 	"strings"
 
+	"charm.land/bubbles/v2/help"
+	"charm.land/bubbles/v2/key"
 	tea "charm.land/bubbletea/v2"
 	"charm.land/lipgloss/v2"
 
@@ -58,6 +60,7 @@ func (s *session) fail(err error, current screen) screen {
 type App struct {
 	session *session
 	screen  screen
+	help    help.Model // affichage des raccourcis dans la barre d'état
 }
 
 // NewClientApp crée l'application client.
@@ -72,7 +75,7 @@ func NewAdminApp() *App {
 
 func newApp(admin bool) *App {
 	s := &session{client: api.New(), admin: admin}
-	return &App{session: s, screen: startScreen(s)}
+	return &App{session: s, screen: startScreen(s), help: newHelp()}
 }
 
 // startScreen est l'écran affiché quand personne n'est connecté.
@@ -90,7 +93,7 @@ func (a *App) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		a.session.width = msg.Width
 		a.session.height = msg.Height
 	case tea.KeyPressMsg:
-		if msg.String() == "ctrl+c" {
+		if key.Matches(msg, keys.Quit) {
 			return a, tea.Quit
 		}
 	}
@@ -152,26 +155,26 @@ func (a *App) statusBar() string {
 		user = badge + " " + textStyle.Render(a.session.me.Email)
 	}
 
-	// Raccourcis globaux : onglets ou formulaires
-	keys := shortcut("entrée", "valider") + "   " +
-		shortcut("esc", "retour") + "   " +
-		shortcut("ctrl+c", "quitter")
-	if _, ok := a.screen.(*tabsScreen); ok {
-		keys = shortcut("tab", "onglet suivant") + "   " +
-			shortcut("ctrl+d", "déconnexion") + "   " +
-			shortcut("ctrl+c", "quitter")
-	}
+	// Raccourcis de l'écran affiché (bubbles/help)
+	shortcuts := ""
+	if km, ok := a.screen.(help.KeyMap); ok {
+		a.help.SetWidth(0) // 0 = sans limite, pour mesurer la largeur complète
+		shortcuts = a.help.ShortHelpView(km.ShortHelp())
 
-	// Terminal étroit : on ne garde que le badge du rôle
-	if a.session.width-2-lipgloss.Width(user)-lipgloss.Width(keys) < 2 && badge != "" {
-		user = badge
+		// Terminal étroit : on ne garde que le badge du rôle,
+		// puis help coupe les raccourcis qui ne tiennent pas (…)
+		if a.session.width-4-lipgloss.Width(user)-lipgloss.Width(shortcuts) < 0 && badge != "" {
+			user = badge
+		}
+		a.help.SetWidth(a.session.width - 4 - lipgloss.Width(user))
+		shortcuts = a.help.ShortHelpView(km.ShortHelp())
 	}
 
 	// Espace pour coller les raccourcis à droite
-	gap := max(a.session.width-2-lipgloss.Width(user)-lipgloss.Width(keys), 2)
+	gap := max(a.session.width-2-lipgloss.Width(user)-lipgloss.Width(shortcuts), 2)
 
 	separator := borderStyle.Render(strings.Repeat("─", a.session.width))
-	return separator + "\n " + user + strings.Repeat(" ", gap) + keys
+	return separator + "\n " + user + strings.Repeat(" ", gap) + shortcuts
 }
 
 // shortcut affiche une touche et son action : esc retour

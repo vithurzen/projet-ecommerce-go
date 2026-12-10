@@ -5,6 +5,7 @@ import (
 	"strconv"
 	"strings"
 
+	"charm.land/bubbles/v2/key"
 	tea "charm.land/bubbletea/v2"
 	"charm.land/lipgloss/v2"
 
@@ -22,6 +23,8 @@ type tab interface {
 	Content(width, rows int) string
 	// Detail est la fiche affichée à droite quand le terminal est assez large.
 	Detail(width int) (title, content string)
+	// Keys donne les raccourcis propres à l'onglet, pour l'aide.
+	Keys() []key.Binding
 }
 
 // Mise en page selon la taille du terminal.
@@ -68,7 +71,7 @@ func (t *tabsScreen) Init() tea.Cmd {
 }
 
 func (t *tabsScreen) Update(msg tea.Msg) (screen, tea.Cmd) {
-	key, isKey := msg.(tea.KeyPressMsg)
+	pressed, isKey := msg.(tea.KeyPressMsg)
 
 	// Les réponses HTTP et le spinner vont à tous les onglets :
 	// chacun ne traite que ses propres messages.
@@ -84,18 +87,18 @@ func (t *tabsScreen) Update(msg tea.Msg) (screen, tea.Cmd) {
 		return t, tea.Batch(cmds...)
 	}
 
-	switch key.String() {
-	case "tab", "right":
+	switch {
+	case key.Matches(pressed, keys.NextTab):
 		return t.show((t.active + 1) % len(t.tabs))
-	case "shift+tab", "left":
+	case key.Matches(pressed, keys.PrevTab):
 		return t.show((t.active + len(t.tabs) - 1) % len(t.tabs))
-	case "ctrl+d":
-		return t.logout()
-	}
-
-	// Touches 1, 2, 3 : accès direct à un onglet
-	if n, err := strconv.Atoi(key.String()); err == nil && n >= 1 && n <= len(t.tabs) {
+	case key.Matches(pressed, keys.JumpTab):
+		n, _ := strconv.Atoi(pressed.String()) // touche 1, 2 ou 3
 		return t.show(n - 1)
+	case key.Matches(pressed, keys.Logout):
+		return t.logout()
+	case key.Matches(pressed, keys.Help):
+		return &helpScreen{back: t, groups: t.FullHelp()}, nil
 	}
 
 	// Les autres touches vont à l'onglet affiché
@@ -139,7 +142,7 @@ func (t *tabsScreen) View() string {
 	}
 
 	// Lignes de tableau qui tiennent en hauteur
-	free := s.height - 17
+	free := s.height - 15
 	if s.showLogo() {
 		free -= 6
 	}
@@ -180,6 +183,20 @@ func (t *tabsScreen) tabBar(width int) string {
 		}
 	}
 	return lipgloss.NewStyle().Width(width).Render(strings.Join(titles, " "))
+}
+
+// ShortHelp : raccourcis affichés dans la barre d'état.
+func (t *tabsScreen) ShortHelp() []key.Binding {
+	return append(t.tabs[t.active].Keys(), keys.NextTab, keys.Help)
+}
+
+// FullHelp : aide complète (touche ?), en deux colonnes :
+// la navigation à gauche, les actions de l'onglet et du compte à droite.
+func (t *tabsScreen) FullHelp() [][]key.Binding {
+	navigation := []key.Binding{keys.Up, keys.Down, keys.PageUp, keys.PageDown,
+		keys.NextTab, keys.PrevTab, keys.JumpTab}
+	actions := append(t.tabs[t.active].Keys(), keys.Help, keys.Logout, keys.Quit)
+	return [][]key.Binding{navigation, actions}
 }
 
 // loadingMark affiche le spinner pendant un appel HTTP.

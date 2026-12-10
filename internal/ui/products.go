@@ -6,6 +6,7 @@ import (
 	"strconv"
 	"strings"
 
+	"charm.land/bubbles/v2/key"
 	"charm.land/bubbles/v2/spinner"
 	tea "charm.land/bubbletea/v2"
 	"charm.land/huh/v2"
@@ -96,23 +97,36 @@ func (c *catalogScreen) Update(msg tea.Msg) (screen, tea.Cmd) {
 		}
 
 	case tea.KeyPressMsg:
-		switch msg.String() {
-		case "/":
+		switch {
+		case key.Matches(msg, keys.Search):
 			return searchScreen(c.session, &c.filter), nil
-		case "esc":
-			if c.filter != (productFilter{}) {
-				c.filter = productFilter{}
-				return nil, c.Init()
-			}
-		case "enter":
-			if len(c.products) > 0 {
-				return nil, addToCart(c.session, c.products[c.grid.cursor])
-			}
+		case key.Matches(msg, keys.ClearFilter) && c.filtered():
+			c.filter = productFilter{}
+			return nil, c.Init()
+		case key.Matches(msg, keys.Add) && len(c.products) > 0:
+			return nil, addToCart(c.session, c.products[c.grid.cursor])
 		default:
-			c.grid.handleKey(msg.String()) // flèches
+			c.grid.handleKey(msg) // flèches
 		}
 	}
 	return nil, nil
+}
+
+// filtered indique si une recherche est active.
+func (c *catalogScreen) filtered() bool {
+	return c.filter != (productFilter{})
+}
+
+// Keys : raccourcis du catalogue pour l'aide.
+func (c *catalogScreen) Keys() []key.Binding {
+	bindings := []key.Binding{keys.Search}
+	if len(c.products) > 0 {
+		bindings = append([]key.Binding{keys.Add}, bindings...)
+	}
+	if c.filtered() {
+		bindings = append(bindings, keys.ClearFilter)
+	}
+	return bindings
 }
 
 // showProducts remplit le tableau avec les produits chargés.
@@ -127,22 +141,15 @@ func (c *catalogScreen) showProducts() {
 func (c *catalogScreen) Content(width, rows int) string {
 	// Première ligne : le filtre actif, ou "tous les produits"
 	header := mutedStyle.Render("tous les produits")
-	if c.filter != (productFilter{}) {
+	if c.filtered() {
 		header = mutedStyle.Render("filtre : ") + textStyle.Render(c.filter.summary())
 	}
 	header += loadingMark(c.loading, c.spinner.View())
 
-	hints := shortcut("/", "rechercher")
-	if c.filter != (productFilter{}) {
-		hints += "   " + shortcut("esc", "tout afficher")
-	}
-
 	if len(c.products) == 0 {
-		return header + "\n\n" + mutedStyle.Render("aucun produit") + "\n\n" + hints
+		return header + "\n\n" + mutedStyle.Render("aucun produit")
 	}
-
-	hints = shortcut("entrée", "ajouter au panier") + "   " + hints
-	return header + "\n\n" + c.grid.View(width, rows) + "\n\n" + hints
+	return header + "\n\n" + c.grid.View(width, rows)
 }
 
 // Detail affiche la fiche du produit sélectionné.

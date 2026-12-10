@@ -1,6 +1,7 @@
 package ui
 
 import (
+	"charm.land/bubbles/v2/key"
 	"charm.land/bubbles/v2/spinner"
 	tea "charm.land/bubbletea/v2"
 	"charm.land/huh/v2"
@@ -61,7 +62,7 @@ func (f *formScreen) Update(msg tea.Msg) (screen, tea.Cmd) {
 		}
 
 	case tea.KeyPressMsg:
-		if msg.String() == "esc" && f.back != nil && !f.loading {
+		if key.Matches(msg, keys.Back) && f.back != nil && !f.loading {
 			f.session.notice = ""
 			return f.back(), nil
 		}
@@ -82,6 +83,19 @@ func (f *formScreen) Update(msg tea.Msg) (screen, tea.Cmd) {
 		return f, tea.Batch(action, f.spinner.Tick)
 	}
 	return f, cmd
+}
+
+// ShortHelp : raccourcis des formulaires pour la barre d'état.
+func (f *formScreen) ShortHelp() []key.Binding {
+	bindings := []key.Binding{keys.Submit, keys.NextField}
+	if f.back != nil {
+		bindings = append(bindings, keys.Back)
+	}
+	return append(bindings, keys.Quit)
+}
+
+func (f *formScreen) FullHelp() [][]key.Binding {
+	return [][]key.Binding{f.ShortHelp()}
 }
 
 // handleResult applique la réponse de l'action.

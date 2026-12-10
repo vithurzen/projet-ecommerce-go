@@ -5,6 +5,7 @@ import (
 	"math"
 	"strings"
 
+	"charm.land/bubbles/v2/key"
 	"charm.land/bubbles/v2/spinner"
 	tea "charm.land/bubbletea/v2"
 	"charm.land/lipgloss/v2"
@@ -73,13 +74,21 @@ func (o *ordersScreen) Update(msg tea.Msg) (screen, tea.Cmd) {
 		}
 
 	case tea.KeyPressMsg:
-		if msg.String() == "enter" && len(o.orders) > 0 {
+		if key.Matches(msg, keys.Detail) && len(o.orders) > 0 {
 			o.session.notice = ""
 			return newOrderScreen(o.session, o.orders[o.grid.cursor]), nil
 		}
-		o.grid.handleKey(msg.String()) // flèches
+		o.grid.handleKey(msg) // flèches
 	}
 	return nil, nil
+}
+
+// Keys : raccourcis des commandes pour l'aide.
+func (o *ordersScreen) Keys() []key.Binding {
+	if len(o.orders) == 0 {
+		return nil
+	}
+	return []key.Binding{keys.Detail}
 }
 
 // showOrders remplit le tableau (les commandes arrivent de la plus récente à la plus ancienne).
@@ -103,8 +112,7 @@ func (o *ordersScreen) Content(width, rows int) string {
 		return mutedStyle.Render("aucune commande pour le moment") + mark
 	}
 
-	hints := shortcut("entrée", "détail")
-	return o.grid.View(width, rows) + mark + "\n\n" + hints
+	return o.grid.View(width, rows) + mark
 }
 
 // Detail affiche la commande sélectionnée.
@@ -131,10 +139,18 @@ func (o *orderScreen) Init() tea.Cmd {
 }
 
 func (o *orderScreen) Update(msg tea.Msg) (screen, tea.Cmd) {
-	if key, ok := msg.(tea.KeyPressMsg); ok && key.String() == "esc" {
+	if k, ok := msg.(tea.KeyPressMsg); ok && key.Matches(k, keys.Back) {
 		return o.session.main, nil
 	}
 	return o, nil
+}
+
+func (o *orderScreen) ShortHelp() []key.Binding {
+	return []key.Binding{keys.Back, keys.Quit}
+}
+
+func (o *orderScreen) FullHelp() [][]key.Binding {
+	return [][]key.Binding{o.ShortHelp()}
 }
 
 func (o *orderScreen) View() string {

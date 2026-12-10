@@ -5,6 +5,7 @@ import (
 	"strconv"
 	"strings"
 
+	"charm.land/bubbles/v2/key"
 	"charm.land/bubbles/v2/spinner"
 	tea "charm.land/bubbletea/v2"
 
@@ -83,7 +84,7 @@ func (c *cartScreen) Update(msg tea.Msg) (screen, tea.Cmd) {
 		}
 
 	case tea.KeyPressMsg:
-		c.grid.handleKey(msg.String()) // flèches
+		c.grid.handleKey(msg) // flèches
 
 		// On attend la réponse précédente avant une nouvelle modification
 		if c.loading || len(c.cart.Items) == 0 {
@@ -91,19 +92,27 @@ func (c *cartScreen) Update(msg tea.Msg) (screen, tea.Cmd) {
 		}
 		item := c.cart.Items[c.grid.cursor]
 
-		switch msg.String() {
-		case "+":
+		switch {
+		case key.Matches(msg, keys.Plus):
 			return nil, c.setQuantity(item, item.Quantity+1)
-		case "-":
+		case key.Matches(msg, keys.Minus):
 			return nil, c.setQuantity(item, item.Quantity-1)
-		case "delete", "backspace":
+		case key.Matches(msg, keys.Remove):
 			return nil, c.setQuantity(item, 0)
-		case "enter":
+		case key.Matches(msg, keys.Pay):
 			c.session.notice = ""
 			return paymentScreen(c.session, c.cart.TotalTTCCents), nil
 		}
 	}
 	return nil, nil
+}
+
+// Keys : raccourcis du panier pour l'aide.
+func (c *cartScreen) Keys() []key.Binding {
+	if len(c.cart.Items) == 0 {
+		return []key.Binding{keys.JumpTab}
+	}
+	return []key.Binding{keys.Pay, keys.Plus, keys.Minus, keys.Remove}
 }
 
 // setQuantity change la quantité d'un article (0 = le retirer) puis recharge le panier.
@@ -148,16 +157,12 @@ func (c *cartScreen) Content(width, rows int) string {
 
 	if len(c.cart.Items) == 0 {
 		return mutedStyle.Render("votre panier est vide") + mark + "\n\n" +
-			shortcut("1", "aller au catalogue")
+			mutedStyle.Render("ajoutez des produits depuis le catalogue (touche 1)")
 	}
 
 	reference := accentStyle.Render(c.cart.Reference) + mark
 	total := alignRight(mutedStyle.Render("TOTAL TTC  ")+accentStyle.Render(Price(c.cart.TotalTTCCents)), width)
-	hints := shortcut("+ -", "quantité") + "   " +
-		shortcut("suppr", "retirer") + "   " +
-		shortcut("entrée", "payer")
-
-	return reference + "\n\n" + c.grid.View(width, rows) + "\n\n" + total + "\n\n" + hints
+	return reference + "\n\n" + c.grid.View(width, rows) + "\n\n" + total
 }
 
 // Detail affiche le récapitulatif du panier : articles, HT, TVA, TTC.

@@ -4,6 +4,8 @@ import (
 	"fmt"
 	"strings"
 
+	"charm.land/bubbles/v2/key"
+	tea "charm.land/bubbletea/v2"
 	"charm.land/lipgloss/v2"
 	"charm.land/lipgloss/v2/table"
 )
@@ -59,19 +61,19 @@ func (g *grid) move(delta int) {
 }
 
 // handleKey gère les touches de déplacement.
-func (g *grid) handleKey(key string) {
-	switch key {
-	case "up", "k":
+func (g *grid) handleKey(msg tea.KeyPressMsg) {
+	switch {
+	case key.Matches(msg, keys.Up):
 		g.move(-1)
-	case "down", "j":
+	case key.Matches(msg, keys.Down):
 		g.move(1)
-	case "pgup":
+	case key.Matches(msg, keys.PageUp):
 		g.move(-g.height)
-	case "pgdown":
+	case key.Matches(msg, keys.PageDown):
 		g.move(g.height)
-	case "home":
+	case key.Matches(msg, keys.Home):
 		g.move(-len(g.rows))
-	case "end":
+	case key.Matches(msg, keys.End):
 		g.move(len(g.rows))
 	}
 }
