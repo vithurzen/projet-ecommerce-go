@@ -213,6 +213,8 @@ func homeScreen(s *session) screen {
 			return result{next: searchScreen(s)}
 		case "panier":
 			return openCart(s, "")
+		case "commandes":
+			return openOrders(s)
 		case "logout":
 			s.client.Logout()
 			return result{next: authMenu(s), me: &api.Me{}, info: "déconnecté"}
@@ -239,6 +241,7 @@ func homeOptions(s *session) []huh.Option[string] {
 		options = append(options,
 			huh.NewOption("Catalogue", "catalogue"),
 			huh.NewOption("Panier", "panier"),
+			huh.NewOption("Mes commandes", "commandes"),
 		)
 	}
 	return append(options,

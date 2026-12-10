@@ -72,6 +72,9 @@ func (c *cartScreen) Update(msg tea.Msg) (screen, tea.Cmd) {
 			case "x":
 				c.session.notice = ""
 				return removeItemScreen(c.session, item, c), nil
+			case "p":
+				c.session.notice = ""
+				return paymentScreen(c.session, c.cart.TotalTTCCents, c), nil
 			}
 		}
 	}
@@ -90,7 +93,8 @@ func (c *cartScreen) View() string {
 	total := alignRight(mutedStyle.Render("TOTAL TTC  ")+accentStyle.Render(Price(c.cart.TotalTTCCents)), tableWidth)
 	hints := shortcut("↑↓", "naviguer") + "   " +
 		shortcut("entrée", "quantité") + "   " +
-		shortcut("x", "retirer")
+		shortcut("x", "retirer") + "   " +
+		shortcut("p", "payer")
 
 	content := reference + "\n\n" + textStyle.Render(c.table.View()) + "\n\n" + total + "\n\n" + hints
 	return WidePanel("panier", content)
