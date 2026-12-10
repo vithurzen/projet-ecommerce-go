@@ -30,6 +30,8 @@ type session struct {
 	main      *tabsScreen // écran à onglets du client connecté
 	width     int         // taille du terminal
 	height    int
+	originX   int // position de l'écran affiché dans le terminal (pour la souris)
+	originY   int
 }
 
 // showLogo indique s'il y a assez de hauteur pour afficher le logo.
@@ -151,14 +153,30 @@ func (a *App) View() tea.View {
 		logo = lipgloss.PlaceHorizontal(width, lipgloss.Center, "\n"+Logo()) + "\n"
 	}
 
-	// Écran centré dans l'espace restant (au-dessus de la barre d'état)
-	free := max(height-2-lipgloss.Height(logo)+1, 0)
-	body := lipgloss.Place(width, free, lipgloss.Center, lipgloss.Center, a.screen.View())
+	// Écran centré dans l'espace restant (au-dessus de la barre d'état).
+	// Sa position est gardée : un clic de souris est converti en position dans l'écran.
+	top := lipgloss.Height(logo) - 1 // lignes occupées par le logo (0 sans logo)
+	free := max(height-2-top, 0)
+	screenView := a.screen.View()
+	x := max((width-lipgloss.Width(screenView))/2, 0)
+	y := max((free-lipgloss.Height(screenView))/2, 0)
+	a.session.originX, a.session.originY = x, top+y
+
+	body := lipgloss.NewStyle().
+		Width(width).Height(free).MaxHeight(free).
+		PaddingLeft(x).PaddingTop(y).
+		Render(screenView)
 
 	// Barre d'état collée en bas
 	view := tea.NewView(logo + body + "\n" + a.statusBar())
 	view.AltScreen = true
 	view.BackgroundColor = colorBackground
+
+	// Souris (clic et molette) sur l'écran à onglets seulement :
+	// ailleurs, on garde la sélection de texte du terminal
+	if _, ok := a.screen.(*tabsScreen); ok {
+		view.MouseMode = tea.MouseModeCellMotion
+	}
 	return view
 }
 

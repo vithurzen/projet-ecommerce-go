@@ -27,6 +27,8 @@ type tab interface {
 	Detail(width int) (title, content string)
 	// Keys donne les raccourcis propres à l'onglet, pour l'aide.
 	Keys() []key.Binding
+	// Grid donne le tableau de l'onglet (pour la molette de la souris).
+	Grid() *grid
 }
 
 // Mise en page selon la taille du terminal.
@@ -74,6 +76,14 @@ func (t *tabsScreen) Init() tea.Cmd {
 }
 
 func (t *tabsScreen) Update(msg tea.Msg) (screen, tea.Cmd) {
+	// Souris : ignorée quand une fenêtre est ouverte
+	if mouse, ok := msg.(tea.MouseMsg); ok {
+		if t.modal == nil {
+			t.handleMouse(mouse)
+		}
+		return t, nil
+	}
+
 	if t.modal != nil {
 		return t.updateModal(msg)
 	}
@@ -250,15 +260,19 @@ func (t *tabsScreen) tabsView() string {
 // tabBar affiche les titres des onglets, l'onglet actif surligné.
 func (t *tabsScreen) tabBar(width int) string {
 	var titles []string
-	for i, tb := range t.tabs {
-		label := fmt.Sprintf("%d %s", i+1, tb.Title())
-		if i == t.active {
-			titles = append(titles, activeTabStyle.Render(label))
-		} else {
-			titles = append(titles, tabStyle.Render(label))
-		}
+	for i := range t.tabs {
+		titles = append(titles, t.tabLabel(i))
 	}
 	return lipgloss.NewStyle().Width(width).Render(strings.Join(titles, " "))
+}
+
+// tabLabel dessine le titre d'un onglet : 2 PANIER (3)
+func (t *tabsScreen) tabLabel(i int) string {
+	label := fmt.Sprintf("%d %s", i+1, t.tabs[i].Title())
+	if i == t.active {
+		return activeTabStyle.Render(label)
+	}
+	return tabStyle.Render(label)
 }
 
 // ShortHelp : raccourcis affichés dans la barre d'état (ceux de la fenêtre si elle est ouverte).

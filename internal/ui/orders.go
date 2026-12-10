@@ -82,6 +82,10 @@ func (o *ordersScreen) Update(msg tea.Msg) (screen, tea.Cmd) {
 	return nil, nil
 }
 
+func (o *ordersScreen) Grid() *grid {
+	return o.grid
+}
+
 // Keys : raccourcis des commandes pour l'aide.
 func (o *ordersScreen) Keys() []key.Binding {
 	if len(o.orders) == 0 {

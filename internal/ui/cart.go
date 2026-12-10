@@ -106,6 +106,10 @@ func (c *cartScreen) Update(msg tea.Msg) (screen, tea.Cmd) {
 	return nil, nil
 }
 
+func (c *cartScreen) Grid() *grid {
+	return c.grid
+}
+
 // Keys : raccourcis du panier pour l'aide.
 func (c *cartScreen) Keys() []key.Binding {
 	if len(c.cart.Items) == 0 {

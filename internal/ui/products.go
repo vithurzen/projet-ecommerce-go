@@ -112,6 +112,10 @@ func (c *catalogScreen) Update(msg tea.Msg) (screen, tea.Cmd) {
 	return nil, nil
 }
 
+func (c *catalogScreen) Grid() *grid {
+	return c.grid
+}
+
 // filtered indique si une recherche est active.
 func (c *catalogScreen) filtered() bool {
 	return c.filter != (productFilter{})
