@@ -158,9 +158,11 @@ func (o *orderScreen) View() string {
 
 // orderDetail décrit une commande : statut, date, articles et total.
 func orderDetail(order api.Order, width int) string {
-	header := StatusBadge(order.Status) + "  " + mutedStyle.Render(shortDate(order.CreatedAt))
+	header := mutedStyle.Render("passée le "+shortDate(order.CreatedAt)) + "\n\n"
 	if order.Status == "cancelled" {
-		header += "\n" + errorStyle.Width(width).Render("raison : "+order.CancelReason)
+		header += StatusBadge(order.Status) + "\n" + errorStyle.Width(width).Render("raison : "+order.CancelReason)
+	} else {
+		header += orderTimeline(order.Status)
 	}
 
 	// Deux lignes par article : le nom, puis quantité × prix unitaire et total de la ligne
@@ -176,6 +178,50 @@ func orderDetail(order api.Order, width int) string {
 	total := alignRight(mutedStyle.Render("TOTAL TTC  ")+accentStyle.Bold(true).Render(Euros(order.TotalTTC)), width)
 
 	return header + "\n\n" + strings.Join(lines, "\n") + "\n\n" + total
+}
+
+// Étapes d'une commande, dans l'ordre.
+var orderSteps = []string{"pending", "paid", "shipping", "delivered"}
+
+// orderTimeline dessine l'avancement de la commande :
+//
+//	● EN ATTENTE
+//	│
+//	◉ PAYÉ          <- étape actuelle
+//	│
+//	○ EN LIVRAISON  <- étapes à venir
+func orderTimeline(status string) string {
+	// Position de l'étape actuelle
+	current := 0
+	for i, step := range orderSteps {
+		if step == status {
+			current = i
+		}
+	}
+
+	doneStyle := lipgloss.NewStyle().Foreground(colorAccentDim)
+	var lines []string
+	for i, step := range orderSteps {
+		label := statusLabels[step]
+		switch {
+		case i < current: // étape passée
+			lines = append(lines, doneStyle.Render("●")+" "+textStyle.Render(label))
+		case i == current: // étape actuelle
+			lines = append(lines, accentStyle.Render("◉")+" "+accentStyle.Bold(true).Render(label))
+		default: // étape à venir
+			lines = append(lines, borderStyle.Render("○")+" "+mutedStyle.Render(label))
+		}
+
+		// Trait vers l'étape suivante : vert si elle est atteinte
+		if i < len(orderSteps)-1 {
+			if i < current {
+				lines = append(lines, doneStyle.Render("│"))
+			} else {
+				lines = append(lines, borderStyle.Render("│"))
+			}
+		}
+	}
+	return strings.Join(lines, "\n")
 }
 
 // Euros formate un montant en euros : 30.5 -> "30,50 €"
