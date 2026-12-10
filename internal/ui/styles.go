@@ -127,6 +127,10 @@ func formTheme(isDark bool) *huh.Styles {
 	t.Focused.TextInput.Text = t.Focused.TextInput.Text.Foreground(colorText)
 	t.Focused.TextInput.Placeholder = t.Focused.TextInput.Placeholder.Foreground(colorMuted)
 
+	// Notes (fiche produit) : texte gris clair, titre en gras, sans le blanc par défaut du terminal
+	t.Focused.Card = t.Focused.Base.Foreground(colorText)
+	t.Focused.NoteTitle = lipgloss.NewStyle().Foreground(colorText).Bold(true)
+
 	// Champs inactifs : même style, en plus discret
 	t.Blurred = t.Focused
 	t.Blurred.Base = t.Focused.Base.BorderStyle(lipgloss.HiddenBorder())
