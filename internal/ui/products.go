@@ -2,6 +2,7 @@ package ui
 
 import (
 	"errors"
+	"fmt"
 	"math"
 	"strconv"
 	"strings"
@@ -62,6 +63,9 @@ func newCatalogScreen(s *session) *catalogScreen {
 }
 
 func (c *catalogScreen) Title() string {
+	if c.session.admin {
+		return "PRODUITS"
+	}
 	return "CATALOGUE"
 }
 
@@ -103,7 +107,9 @@ func (c *catalogScreen) Update(msg tea.Msg) (screen, tea.Cmd) {
 		case key.Matches(msg, keys.ClearFilter) && c.filtered():
 			c.filter = productFilter{}
 			return nil, c.Init()
-		case key.Matches(msg, keys.Add) && len(c.products) > 0:
+		case key.Matches(msg, keys.New) && c.session.admin:
+			return createProductScreen(c.session), nil
+		case key.Matches(msg, keys.Add) && !c.session.admin && len(c.products) > 0:
 			return addToCartScreen(c.session, c.products[c.grid.cursor]), nil
 		default:
 			c.grid.handleKey(msg) // flèches
@@ -124,7 +130,9 @@ func (c *catalogScreen) filtered() bool {
 // Keys : raccourcis du catalogue pour l'aide.
 func (c *catalogScreen) Keys() []key.Binding {
 	bindings := []key.Binding{keys.Search}
-	if len(c.products) > 0 {
+	if c.session.admin {
+		bindings = append([]key.Binding{keys.New}, bindings...)
+	} else if len(c.products) > 0 {
 		bindings = append([]key.Binding{keys.Add}, bindings...)
 	}
 	if c.filtered() {
@@ -167,8 +175,10 @@ func (c *catalogScreen) Detail(width int) (string, string) {
 		mutedStyle.Render(p.Category) + "\n\n" +
 		textStyle.Width(width).Render(p.Description) + "\n\n" +
 		infoLine("Prix HT", textStyle.Render(Price(p.PriceHTCents)), width) + "\n" +
-		infoLine("Prix TTC", accentStyle.Bold(true).Render(Price(p.PriceTTCCents)), width) + "\n\n" +
-		shortcut("entrée", "ajouter au panier")
+		infoLine("Prix TTC", accentStyle.Bold(true).Render(Price(p.PriceTTCCents)), width)
+	if !c.session.admin {
+		content += "\n\n" + shortcut("entrée", "ajouter au panier")
+	}
 	return p.Reference, content
 }
 
@@ -259,6 +269,69 @@ func centsParam(text string) (string, error) {
 		return "", errors.New("prix invalide (ex : 30,00)")
 	}
 	return strconv.FormatInt(int64(math.Round(euros*100)), 10), nil
+}
+
+// Taux de TVA appliqué aux produits (20 %).
+const vatPercent = 20
+
+// withoutVAT calcule le prix HT à partir du prix TTC, arrondi au centime.
+// Calcul en centimes entiers : (ttc × 100 + 60) / 120 arrondit au plus proche.
+func withoutVAT(ttcCents int64) int64 {
+	return (ttcCents*100 + (100+vatPercent)/2) / (100 + vatPercent)
+}
+
+// createProductScreen : fenêtre de création d'un produit (administrateur).
+// Le prix TTC est saisi en euros (« 19,99 ») ; le prix HT est calculé (TVA 20 %).
+func createProductScreen(s *session) screen {
+	var name, description, category, priceTTC string
+
+	build := func() *huh.Form {
+		return huh.NewForm(huh.NewGroup(
+			huh.NewInput().Title("Nom").Value(&name).Validate(required),
+			huh.NewInput().Title("Description").Value(&description).Validate(required),
+			huh.NewInput().Title("Catégorie").Value(&category).Validate(required),
+			huh.NewInput().Title("Prix TTC").Value(&priceTTC).Validate(requiredPrice),
+			// Sous le prix : le HT recalculé à chaque frappe (une note ne se remplit pas)
+			huh.NewNote().TitleFunc(func() string {
+				if requiredPrice(priceTTC) != nil {
+					return fmt.Sprintf("Prix HT : -   (TVA %d %%)", vatPercent)
+				}
+				return fmt.Sprintf("Prix HT : %s   (TVA %d %%)", Price(withoutVAT(toCents(priceTTC))), vatPercent)
+			}, &priceTTC),
+		))
+	}
+
+	action := func() result {
+		ttc := toCents(priceTTC)
+		created, err := s.client.CreateProduct(api.Product{
+			Name:          strings.TrimSpace(name),
+			Description:   strings.TrimSpace(description),
+			Category:      strings.TrimSpace(category),
+			PriceHTCents:  withoutVAT(ttc),
+			PriceTTCCents: ttc,
+		})
+		if err != nil {
+			return result{err: err}
+		}
+		return result{next: s.main, info: "produit créé · " + created.Reference}
+	}
+
+	return modalForm(s, "nouveau produit", build, action)
+}
+
+// toCents convertit un prix déjà vérifié (« 19,99 ») en centimes (1999).
+func toCents(text string) int64 {
+	cents, _ := centsParam(text)
+	value, _ := strconv.ParseInt(cents, 10, 64)
+	return value
+}
+
+// requiredPrice refuse un champ vide ou un prix invalide.
+func requiredPrice(value string) error {
+	if err := required(value); err != nil {
+		return err
+	}
+	return validPrice(value)
 }
 
 // validPrice accepte un champ vide ou un prix valide.

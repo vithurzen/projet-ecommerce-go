@@ -5,8 +5,6 @@ import (
 	"strings"
 
 	"charm.land/huh/v2"
-
-	"ecommerce-go/internal/ui/api"
 )
 
 // authMenu est le menu affiché quand personne n'est connecté.
@@ -192,35 +190,6 @@ func resetScreen(s *session, email string) screen {
 	f := newFormScreen(s, "nouveau mot de passe", build, action)
 	f.back = func() screen { return authMenu(s) }
 	return f
-}
-
-// homeScreen est le menu de l'administrateur une fois connecté.
-func homeScreen(s *session) screen {
-	var choice string
-
-	build := func() *huh.Form {
-		return huh.NewForm(huh.NewGroup(
-			huh.NewSelect[string]().
-				Title("Menu principal").
-				Options(
-					huh.NewOption("Se déconnecter", "logout"),
-					huh.NewOption("Quitter", "quit"),
-				).
-				Value(&choice),
-		))
-	}
-
-	action := func() result {
-		switch choice {
-		case "logout":
-			s.client.Logout()
-			return result{next: authMenu(s), me: &api.Me{}, info: "déconnecté"}
-		default:
-			return result{quit: true}
-		}
-	}
-
-	return newFormScreen(s, "accueil", build, action)
 }
 
 // validPassword vérifie la longueur demandée par l'API.

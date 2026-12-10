@@ -23,6 +23,9 @@ type keyMap struct {
 	Add, Search, ClearFilter key.Binding // catalogue
 	Plus, Minus, Remove, Pay key.Binding // panier
 	Detail                   key.Binding // commandes
+
+	// Actions de l'administrateur
+	New, Edit, ConfirmUser, Delete, ChangeStatus key.Binding
 }
 
 var keys = keyMap{
@@ -54,6 +57,13 @@ var keys = keyMap{
 	Pay:    key.NewBinding(key.WithKeys("enter"), key.WithHelp("entrée", "payer")),
 
 	Detail: key.NewBinding(key.WithKeys("enter"), key.WithHelp("entrée", "détail")),
+
+	New:         key.NewBinding(key.WithKeys("n"), key.WithHelp("n", "nouveau")),
+	Edit:        key.NewBinding(key.WithKeys("e"), key.WithHelp("e", "modifier")),
+	ConfirmUser: key.NewBinding(key.WithKeys("c"), key.WithHelp("c", "confirmer le compte")),
+	Delete:      key.NewBinding(key.WithKeys("delete", "backspace"), key.WithHelp("suppr", "supprimer")),
+
+	ChangeStatus: key.NewBinding(key.WithKeys("enter"), key.WithHelp("entrée", "changer le statut")),
 }
 
 // newHelp crée l'affichage de l'aide aux couleurs du thème.

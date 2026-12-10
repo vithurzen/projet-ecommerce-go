@@ -31,11 +31,12 @@ const (
 
 // Styles partagés par tous les écrans.
 var (
-	textStyle   = lipgloss.NewStyle().Foreground(colorText)
-	mutedStyle  = lipgloss.NewStyle().Foreground(colorMuted)
-	borderStyle = lipgloss.NewStyle().Foreground(colorBorder)
-	accentStyle = lipgloss.NewStyle().Foreground(colorAccent)
-	errorStyle  = lipgloss.NewStyle().Foreground(colorError)
+	textStyle    = lipgloss.NewStyle().Foreground(colorText)
+	mutedStyle   = lipgloss.NewStyle().Foreground(colorMuted)
+	borderStyle  = lipgloss.NewStyle().Foreground(colorBorder)
+	accentStyle  = lipgloss.NewStyle().Foreground(colorAccent)
+	errorStyle   = lipgloss.NewStyle().Foreground(colorError)
+	warningStyle = lipgloss.NewStyle().Foreground(colorWarning)
 
 	// Titre intégré dans la bordure du panneau
 	panelTitleStyle = lipgloss.NewStyle().Foreground(colorAccent).Bold(true)
@@ -134,8 +135,9 @@ func formTheme(isDark bool) *huh.Styles {
 	// Champs inactifs : même style, en plus discret
 	t.Blurred = t.Focused
 	t.Blurred.Base = t.Focused.Base.BorderStyle(lipgloss.HiddenBorder())
+	t.Blurred.Card = t.Blurred.Base.Foreground(colorText) // une note n'est jamais active : pas de barre
 	t.Blurred.Title = t.Focused.Title.Foreground(colorMuted).Bold(false)
-	t.Blurred.SelectSelector = lipgloss.NewStyle().SetString("  ")
+	t.Blurred.SelectSelector = lipgloss.NewStyle().Foreground(colorMuted).SetString("▸ ") // choix gardé visible
 	t.Blurred.TextInput.Prompt = t.Focused.TextInput.Prompt.Foreground(colorBorder)
 	return t
 }
