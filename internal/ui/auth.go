@@ -211,6 +211,8 @@ func homeScreen(s *session) screen {
 		switch choice {
 		case "catalogue":
 			return result{next: searchScreen(s)}
+		case "panier":
+			return openCart(s, "")
 		case "logout":
 			s.client.Logout()
 			return result{next: authMenu(s), me: &api.Me{}, info: "déconnecté"}
@@ -234,7 +236,10 @@ func validPassword(value string) error {
 func homeOptions(s *session) []huh.Option[string] {
 	var options []huh.Option[string]
 	if !s.admin {
-		options = append(options, huh.NewOption("Catalogue", "catalogue"))
+		options = append(options,
+			huh.NewOption("Catalogue", "catalogue"),
+			huh.NewOption("Panier", "panier"),
+		)
 	}
 	return append(options,
 		huh.NewOption("Se déconnecter", "logout"),
