@@ -43,8 +43,9 @@ func newFormScreen(s *session, title string, build func() *huh.Form, action func
 	return f
 }
 
+// Init recrée le formulaire : utile quand on revient sur un écran déjà validé.
 func (f *formScreen) Init() tea.Cmd {
-	return f.form.Init()
+	return f.reset()
 }
 
 func (f *formScreen) Update(msg tea.Msg) (screen, tea.Cmd) {

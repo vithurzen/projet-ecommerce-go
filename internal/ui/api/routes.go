@@ -13,12 +13,13 @@ import (
 
 // On réutilise les structures JSON du serveur.
 type (
-	Product = products.Product
-	Cart    = cart.Cart
-	Order   = orders.Order
-	Card    = payment.Card
-	Receipt = payment.Receipt
-	User    = users.UserResponse
+	Product  = products.Product
+	Cart     = cart.Cart
+	CartItem = cart.CartItem
+	Order    = orders.Order
+	Card     = payment.Card
+	Receipt  = payment.Receipt
+	User     = users.UserResponse
 )
 
 // Me décrit le compte connecté.
