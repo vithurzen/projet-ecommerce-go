@@ -5,9 +5,11 @@ import (
 	"strconv"
 	"strings"
 
+	"charm.land/bubbles/v2/help"
 	"charm.land/bubbles/v2/key"
 	tea "charm.land/bubbletea/v2"
 	"charm.land/lipgloss/v2"
+	"github.com/charmbracelet/x/ansi"
 
 	"ecommerce-go/internal/ui/api"
 )
@@ -59,6 +61,7 @@ type tabsScreen struct {
 	session *session
 	tabs    []tab
 	active  int
+	modal   screen // fenêtre ouverte par-dessus les onglets (nil si aucune)
 }
 
 // Init recharge tous les onglets (à la connexion et au retour d'un formulaire).
@@ -71,6 +74,9 @@ func (t *tabsScreen) Init() tea.Cmd {
 }
 
 func (t *tabsScreen) Update(msg tea.Msg) (screen, tea.Cmd) {
+	if t.modal != nil {
+		return t.updateModal(msg)
+	}
 	pressed, isKey := msg.(tea.KeyPressMsg)
 
 	// Les réponses HTTP et le spinner vont à tous les onglets :
@@ -98,15 +104,50 @@ func (t *tabsScreen) Update(msg tea.Msg) (screen, tea.Cmd) {
 	case key.Matches(pressed, keys.Logout):
 		return t.logout()
 	case key.Matches(pressed, keys.Help):
-		return &helpScreen{back: t, groups: t.FullHelp()}, nil
+		return t.open(&helpScreen{back: t, groups: t.FullHelp()}, nil)
 	}
 
 	// Les autres touches vont à l'onglet affiché
 	next, cmd := t.tabs[t.active].Update(msg)
 	if next != nil {
-		return next, cmd // formulaire ouvert par l'onglet
+		return t.open(next, cmd) // formulaire ou détail ouvert par l'onglet
 	}
 	return t, cmd
+}
+
+// open affiche une fenêtre par-dessus les onglets.
+func (t *tabsScreen) open(window screen, cmd tea.Cmd) (screen, tea.Cmd) {
+	t.modal = window
+	return t, tea.Batch(cmd, window.Init())
+}
+
+// updateModal envoie les messages à la fenêtre ouverte.
+func (t *tabsScreen) updateModal(msg tea.Msg) (screen, tea.Cmd) {
+	var cmds []tea.Cmd
+
+	// Les réponses HTTP des onglets continuent d'arriver derrière la fenêtre
+	if _, isKey := msg.(tea.KeyPressMsg); !isKey {
+		for _, tb := range t.tabs {
+			next, cmd := tb.Update(msg)
+			if next != nil {
+				return next, cmd // session expirée
+			}
+			cmds = append(cmds, cmd)
+		}
+	}
+
+	next, cmd := t.modal.Update(msg)
+	cmds = append(cmds, cmd)
+
+	switch next {
+	case t.modal: // la fenêtre reste ouverte
+		return t, tea.Batch(cmds...)
+	case t: // la fenêtre se ferme : on recharge les onglets
+		t.modal = nil
+		return t, tea.Batch(append(cmds, t.Init())...)
+	default: // un autre écran (session expirée)
+		return next, tea.Batch(cmds...)
+	}
 }
 
 // show affiche un autre onglet.
@@ -130,6 +171,42 @@ func (t *tabsScreen) logout() (screen, tea.Cmd) {
 }
 
 func (t *tabsScreen) View() string {
+	if t.modal == nil {
+		return t.tabsView()
+	}
+	return overlay(t.tabsView(), t.modal.View())
+}
+
+// overlay pose une fenêtre au centre d'un fond assombri, avec les calques Lip Gloss.
+func overlay(background, window string) string {
+	// Marge vide autour de la fenêtre, pour la détacher du fond
+	window = lipgloss.NewStyle().Padding(1, 2).Render(window)
+
+	// Fond assombri : on retire ses couleurs et on l'écrit en gris foncé.
+	// Il est agrandi si besoin pour que la fenêtre tienne dedans.
+	width := max(lipgloss.Width(background), lipgloss.Width(window))
+	height := max(lipgloss.Height(background), lipgloss.Height(window))
+	dim := lipgloss.NewStyle().
+		Foreground(colorBorder).
+		Width(width).
+		Height(height).
+		Render(ansi.Strip(background))
+
+	x := (width - lipgloss.Width(window)) / 2
+	y := (height - lipgloss.Height(window)) / 2
+
+	view := lipgloss.NewCompositor(
+		lipgloss.NewLayer(dim),
+		lipgloss.NewLayer(window).X(x).Y(y).Z(1), // Z(1) : au-dessus du fond
+	).Render()
+
+	// Le compositeur retire les espaces en fin de ligne : on redonne à toutes
+	// les lignes la même largeur, sinon le centrage de l'écran les décale.
+	return lipgloss.NewStyle().Width(width).Render(view)
+}
+
+// tabsView dessine la barre d'onglets et l'onglet actif.
+func (t *tabsScreen) tabsView() string {
 	s := t.session
 
 	// Largeur utilisée : tout le terminal, sans dépasser maxWidth
@@ -184,8 +261,11 @@ func (t *tabsScreen) tabBar(width int) string {
 	return lipgloss.NewStyle().Width(width).Render(strings.Join(titles, " "))
 }
 
-// ShortHelp : raccourcis affichés dans la barre d'état.
+// ShortHelp : raccourcis affichés dans la barre d'état (ceux de la fenêtre si elle est ouverte).
 func (t *tabsScreen) ShortHelp() []key.Binding {
+	if window, ok := t.modal.(help.KeyMap); ok {
+		return window.ShortHelp()
+	}
 	return append(t.tabs[t.active].Keys(), keys.NextTab, keys.Help)
 }
 
