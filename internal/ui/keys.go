@@ -25,7 +25,7 @@ type keyMap struct {
 	Detail                   key.Binding // commandes
 
 	// Actions de l'administrateur
-	New, Edit, ConfirmUser, Delete key.Binding
+	New, Edit, ConfirmUser, Delete, ChangeStatus key.Binding
 }
 
 var keys = keyMap{
@@ -62,6 +62,8 @@ var keys = keyMap{
 	Edit:        key.NewBinding(key.WithKeys("e"), key.WithHelp("e", "modifier")),
 	ConfirmUser: key.NewBinding(key.WithKeys("c"), key.WithHelp("c", "confirmer le compte")),
 	Delete:      key.NewBinding(key.WithKeys("delete", "backspace"), key.WithHelp("suppr", "supprimer")),
+
+	ChangeStatus: key.NewBinding(key.WithKeys("enter"), key.WithHelp("entrée", "changer le statut")),
 }
 
 // newHelp crée l'affichage de l'aide aux couleurs du thème.
