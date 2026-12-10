@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"strings"
 
+	"charm.land/bubbles/v2/table"
 	"charm.land/huh/v2"
 	"charm.land/lipgloss/v2"
 )
@@ -21,8 +22,12 @@ var (
 	colorWarning    = lipgloss.Color("#E0B341")
 )
 
-// Largeur du panneau central (bordures comprises).
-const panelWidth = 56
+// Largeurs des panneaux (bordures comprises).
+const (
+	panelWidth     = 56 // formulaires
+	widePanelWidth = 68 // tableaux
+	tableWidth     = widePanelWidth - 6
+)
 
 // Styles partagés par tous les écrans.
 var (
@@ -40,8 +45,7 @@ var (
 			Border(lipgloss.NormalBorder()).
 			BorderTop(false).
 			BorderForeground(colorBorder).
-			Padding(1, 2).
-			Width(panelWidth)
+			Padding(1, 2)
 
 	// Raccourcis clavier de la barre d'état
 	keyStyle  = lipgloss.NewStyle().Foreground(colorAccentDim).Bold(true)
@@ -75,14 +79,22 @@ func Logo() string {
 	return lipgloss.NewStyle().Render(strings.Join(lines, "\n"))
 }
 
-// Panel encadre un contenu avec son titre dans la bordure :
+// Panel encadre un formulaire avec son titre dans la bordure :
 // ┌─ CONNEXION ──────────┐
 func Panel(title, content string) string {
-	body := panelStyle.Render(content)
-	width := lipgloss.Width(body)
+	return panel(title, content, panelWidth)
+}
+
+// WidePanel est un panneau plus large, pour les tableaux.
+func WidePanel(title, content string) string {
+	return panel(title, content, widePanelWidth)
+}
+
+func panel(title, content string, width int) string {
+	body := panelStyle.Width(width).Render(content)
 
 	label := " " + strings.ToUpper(title) + " "
-	line := max(width-3-lipgloss.Width(label), 0)
+	line := max(lipgloss.Width(body)-3-lipgloss.Width(label), 0)
 
 	top := borderStyle.Render("┌─") +
 		panelTitleStyle.Render(label) +
@@ -118,6 +130,35 @@ func formTheme(isDark bool) *huh.Styles {
 	t.Blurred.SelectSelector = lipgloss.NewStyle().SetString("  ")
 	t.Blurred.TextInput.Prompt = t.Focused.TextInput.Prompt.Foreground(colorBorder)
 	return t
+}
+
+// newTable crée un tableau Bubbles aux couleurs du thème.
+func newTable(columns []table.Column, rows []table.Row) table.Model {
+	styles := table.DefaultStyles()
+	styles.Header = styles.Header.
+		Foreground(colorMuted).
+		BorderStyle(lipgloss.NormalBorder()).
+		BorderBottom(true).
+		BorderForeground(colorBorder)
+	styles.Selected = lipgloss.NewStyle().
+		Foreground(colorAccent).
+		Background(colorSelected).
+		Bold(true)
+
+	// Les styles passent avant la hauteur : la hauteur de l'en-tête en dépend
+	return table.New(
+		table.WithColumns(columns),
+		table.WithRows(rows),
+		table.WithStyles(styles),
+		table.WithWidth(tableWidth),
+		table.WithHeight(min(len(rows), 10)+2), // +2 pour l'en-tête et sa bordure
+		table.WithFocused(true),
+	)
+}
+
+// alignRight complète un texte par la gauche pour l'aligner à droite.
+func alignRight(text string, width int) string {
+	return strings.Repeat(" ", max(width-lipgloss.Width(text), 0)) + text
 }
 
 // Price formate des centimes : 3000 -> "30,00 €"

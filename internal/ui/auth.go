@@ -202,16 +202,15 @@ func homeScreen(s *session) screen {
 		return huh.NewForm(huh.NewGroup(
 			huh.NewSelect[string]().
 				Title("Menu principal").
-				Options(
-					huh.NewOption("Se déconnecter", "logout"),
-					huh.NewOption("Quitter", "quit"),
-				).
+				Options(homeOptions(s)...).
 				Value(&choice),
 		))
 	}
 
 	action := func() result {
 		switch choice {
+		case "catalogue":
+			return result{next: searchScreen(s)}
 		case "logout":
 			s.client.Logout()
 			return result{next: authMenu(s), me: &api.Me{}, info: "déconnecté"}
@@ -229,6 +228,18 @@ func validPassword(value string) error {
 		return errors.New("entre 8 et 72 caractères")
 	}
 	return nil
+}
+
+// homeOptions donne les choix du menu principal selon l'application.
+func homeOptions(s *session) []huh.Option[string] {
+	var options []huh.Option[string]
+	if !s.admin {
+		options = append(options, huh.NewOption("Catalogue", "catalogue"))
+	}
+	return append(options,
+		huh.NewOption("Se déconnecter", "logout"),
+		huh.NewOption("Quitter", "quit"),
+	)
 }
 
 // required refuse un champ vide.
