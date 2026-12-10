@@ -104,7 +104,7 @@ func (c *catalogScreen) Update(msg tea.Msg) (screen, tea.Cmd) {
 			c.filter = productFilter{}
 			return nil, c.Init()
 		case key.Matches(msg, keys.Add) && len(c.products) > 0:
-			return nil, addToCart(c.session, c.products[c.grid.cursor])
+			return addToCartScreen(c.session, c.products[c.grid.cursor]), nil
 		default:
 			c.grid.handleKey(msg) // flèches
 		}
@@ -168,14 +168,51 @@ func (c *catalogScreen) Detail(width int) (string, string) {
 	return p.Reference, content
 }
 
-// addToCart ajoute un exemplaire du produit puis recharge le panier.
-func addToCart(s *session, p api.Product) tea.Cmd {
-	return func() tea.Msg {
-		if err := s.client.AddToCart(p.ID, 1); err != nil {
-			return cartMsg{err: err}
-		}
-		return loadCart(s, p.Name+" ajouté au panier")
+// addToCartScreen : fenêtre avec la fiche du produit et la quantité à ajouter (1 par défaut).
+func addToCartScreen(s *session, p api.Product) screen {
+	quantity := "1"
+
+	build := func() *huh.Form {
+		details := p.Category + "\n\n" + p.Description + "\n\n" +
+			"Prix HT  " + Price(p.PriceHTCents) + "\n" +
+			"Prix TTC " + Price(p.PriceTTCCents)
+
+		return huh.NewForm(huh.NewGroup(
+			huh.NewNote().Title(p.Name).Description(details),
+			huh.NewInput().Title("Quantité").
+				// Le total se met à jour pendant la saisie
+				DescriptionFunc(func() string {
+					q, err := strconv.ParseInt(strings.TrimSpace(quantity), 10, 64)
+					if err != nil || q <= 0 {
+						return "Total : -"
+					}
+					return "Total : " + Price(q*p.PriceTTCCents)
+				}, &quantity).
+				Value(&quantity).Validate(validQuantity),
+		))
 	}
+
+	// Au retour sur les onglets, le panier est rechargé (compteur à jour)
+	action := func() result {
+		q, _ := strconv.ParseInt(strings.TrimSpace(quantity), 10, 64)
+		if err := s.client.AddToCart(p.ID, q); err != nil {
+			return result{err: err}
+		}
+		return result{next: s.main, info: p.Name + " ajouté au panier"}
+	}
+
+	f := newFormScreen(s, p.Reference, build, action)
+	f.back = func() screen { return s.main }
+	return f
+}
+
+// validQuantity exige un entier supérieur à zéro.
+func validQuantity(value string) error {
+	q, err := strconv.ParseInt(strings.TrimSpace(value), 10, 64)
+	if err != nil || q <= 0 {
+		return errors.New("entier supérieur à zéro")
+	}
+	return nil
 }
 
 // searchScreen : recherche par critères (tous les champs sont facultatifs).
