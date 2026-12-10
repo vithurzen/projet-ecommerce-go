@@ -2,10 +2,12 @@ package ui
 
 import (
 	"fmt"
+	"strings"
 
 	"charm.land/bubbles/v2/key"
 	"charm.land/bubbles/v2/spinner"
 	tea "charm.land/bubbletea/v2"
+	"charm.land/huh/v2"
 	"charm.land/lipgloss/v2"
 
 	"ecommerce-go/internal/ui/api"
@@ -81,8 +83,33 @@ func (u *usersScreen) Update(msg tea.Msg) (screen, tea.Cmd) {
 		}
 
 	case tea.KeyPressMsg:
-		u.grid.handleKey(msg) // flèches
+		return u.handleKey(msg)
 	}
+	return nil, nil
+}
+
+// handleKey ouvre la fenêtre de l'action demandée.
+func (u *usersScreen) handleKey(msg tea.KeyPressMsg) (screen, tea.Cmd) {
+	s := u.session
+	if key.Matches(msg, keys.New) {
+		return createUserScreen(s), nil
+	}
+	if len(u.users) == 0 || u.loading {
+		return nil, nil
+	}
+
+	user := u.users[u.grid.cursor]
+	switch {
+	case key.Matches(msg, keys.Edit):
+		return editUserScreen(s, user), nil
+	case key.Matches(msg, keys.ConfirmUser) && !user.Confirmed:
+		return askScreen(s, "confirmer le compte", "Confirmer ce compte ?", user.Email,
+			func() error { return s.client.ConfirmUser(user.ID) }, "compte confirmé"), nil
+	case key.Matches(msg, keys.Delete):
+		return askScreen(s, "supprimer", "Supprimer cet utilisateur ?", user.Email,
+			func() error { return s.client.DeleteUser(user.ID) }, "utilisateur supprimé"), nil
+	}
+	u.grid.handleKey(msg) // flèches
 	return nil, nil
 }
 
@@ -92,7 +119,14 @@ func (u *usersScreen) Grid() *grid {
 
 // Keys : raccourcis de l'onglet pour l'aide.
 func (u *usersScreen) Keys() []key.Binding {
-	return nil
+	if len(u.users) == 0 {
+		return []key.Binding{keys.New}
+	}
+	bindings := []key.Binding{keys.New, keys.Edit}
+	if !u.users[u.grid.cursor].Confirmed {
+		bindings = append(bindings, keys.ConfirmUser)
+	}
+	return append(bindings, keys.Delete)
 }
 
 // showUsers remplit le tableau.
@@ -138,4 +172,80 @@ func accountLabel(confirmed bool) string {
 		return "confirmé"
 	}
 	return "non confirmé"
+}
+
+// createUserScreen : fenêtre de création d'un compte client (non confirmé).
+func createUserScreen(s *session) screen {
+	var email, password string
+
+	build := func() *huh.Form {
+		return huh.NewForm(huh.NewGroup(
+			huh.NewInput().Title("Email").Value(&email).Validate(required),
+			huh.NewInput().Title("Mot de passe").Value(&password).
+				EchoMode(huh.EchoModePassword).Validate(validPassword),
+		))
+	}
+
+	action := func() result {
+		if err := s.client.CreateUser(strings.TrimSpace(email), password); err != nil {
+			return result{err: err}
+		}
+		return result{next: s.main, info: "utilisateur créé"}
+	}
+
+	return modalForm(s, "nouvel utilisateur", build, action)
+}
+
+// editUserScreen : fenêtre de modification de l'email et du rôle.
+func editUserScreen(s *session, user api.User) screen {
+	email, role := user.Email, user.Role
+
+	build := func() *huh.Form {
+		return huh.NewForm(huh.NewGroup(
+			huh.NewInput().Title("Email").Value(&email).Validate(required),
+			huh.NewSelect[string]().Title("Rôle").
+				Options(huh.NewOption("client", "client"), huh.NewOption("admin", "admin")).
+				Value(&role),
+		))
+	}
+
+	action := func() result {
+		if err := s.client.UpdateUser(user.ID, strings.TrimSpace(email), role); err != nil {
+			return result{err: err}
+		}
+		return result{next: s.main, info: "utilisateur modifié"}
+	}
+
+	return modalForm(s, fmt.Sprintf("utilisateur %d", user.ID), build, action)
+}
+
+// askScreen demande oui / non avant une action, puis l'exécute si la réponse est oui.
+// subject (l'email concerné) est affiché sous la question.
+func askScreen(s *session, title, question, subject string, do func() error, info string) screen {
+	var yes bool
+
+	build := func() *huh.Form {
+		return huh.NewForm(huh.NewGroup(
+			huh.NewConfirm().Title(question).Description(subject).Affirmative("Oui").Negative("Non").Value(&yes),
+		))
+	}
+
+	action := func() result {
+		if !yes {
+			return result{next: s.main}
+		}
+		if err := do(); err != nil {
+			return result{err: err}
+		}
+		return result{next: s.main, info: info}
+	}
+
+	return modalForm(s, title, build, action)
+}
+
+// modalForm crée un formulaire ouvert par-dessus les onglets : esc revient aux onglets.
+func modalForm(s *session, title string, build func() *huh.Form, action func() result) screen {
+	f := newFormScreen(s, title, build, action)
+	f.back = func() screen { return s.main }
+	return f
 }
