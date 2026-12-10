@@ -123,7 +123,7 @@ func formTheme(isDark bool) *huh.Styles {
 	t.Focused.BlurredButton = t.Focused.BlurredButton.Foreground(colorMuted).Background(colorSelected)
 	t.Focused.Next = t.Focused.FocusedButton
 	t.Focused.TextInput.Cursor = t.Focused.TextInput.Cursor.Foreground(colorAccent)
-	t.Focused.TextInput.Prompt = lipgloss.NewStyle().Foreground(colorAccent).SetString("› ")
+	t.Focused.TextInput.Prompt = lipgloss.NewStyle().Foreground(colorAccent)
 	t.Focused.TextInput.Text = t.Focused.TextInput.Text.Foreground(colorText)
 	t.Focused.TextInput.Placeholder = t.Focused.TextInput.Placeholder.Foreground(colorMuted)
 
