@@ -63,7 +63,6 @@ func (f *formScreen) Update(msg tea.Msg) (screen, tea.Cmd) {
 
 	case tea.KeyPressMsg:
 		if key.Matches(msg, keys.Back) && f.back != nil && !f.loading {
-			f.session.notice = ""
 			return f.back(), nil
 		}
 	}
@@ -117,8 +116,9 @@ func (f *formScreen) handleResult(r result) (screen, tea.Cmd) {
 		return f, f.reset()
 	}
 
-	s.notice = r.info
-	s.noticeErr = false
+	if r.info != "" {
+		s.inform(r.info)
+	}
 	if r.me != nil {
 		s.me = *r.me
 	}

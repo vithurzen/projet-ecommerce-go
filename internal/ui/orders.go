@@ -75,7 +75,6 @@ func (o *ordersScreen) Update(msg tea.Msg) (screen, tea.Cmd) {
 
 	case tea.KeyPressMsg:
 		if key.Matches(msg, keys.Detail) && len(o.orders) > 0 {
-			o.session.notice = ""
 			return newOrderScreen(o.session, o.orders[o.grid.cursor]), nil
 		}
 		o.grid.handleKey(msg) // flèches

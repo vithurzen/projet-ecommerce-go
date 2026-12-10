@@ -2,6 +2,7 @@ package ui
 
 import (
 	"strings"
+	"time"
 
 	"charm.land/bubbles/v2/help"
 	"charm.land/bubbles/v2/key"
@@ -23,8 +24,9 @@ type session struct {
 	client    *api.Client
 	admin     bool   // true pour l'application d'administration
 	me        api.Me // compte connecté (ID 0 si personne)
-	notice    string // message affiché sous l'écran
+	notice    string // message temporaire affiché dans la barre d'état
 	noticeErr bool
+	noticeID  int         // numéro du message, pour ne pas effacer un message plus récent
 	main      *tabsScreen // écran à onglets du client connecté
 	width     int         // taille du terminal
 	height    int
@@ -39,6 +41,7 @@ func (s *session) showLogo() bool {
 func (s *session) inform(text string) {
 	s.notice = text
 	s.noticeErr = false
+	s.noticeID++
 }
 
 // fail affiche une erreur et renvoie l'écran à afficher ensuite :
@@ -46,6 +49,7 @@ func (s *session) inform(text string) {
 func (s *session) fail(err error, current screen) screen {
 	s.notice = err.Error()
 	s.noticeErr = true
+	s.noticeID++
 
 	if api.IsUnauthorized(err) && s.me.ID != 0 {
 		s.me = api.Me{}
@@ -83,6 +87,17 @@ func startScreen(s *session) screen {
 	return authMenu(s)
 }
 
+// Durée d'affichage des messages.
+const (
+	infoDuration  = 3 * time.Second
+	errorDuration = 6 * time.Second
+)
+
+// clearNoticeMsg demande d'effacer le message numéro id.
+type clearNoticeMsg struct {
+	id int
+}
+
 func (a *App) Init() tea.Cmd {
 	return a.screen.Init()
 }
@@ -96,14 +111,33 @@ func (a *App) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		if key.Matches(msg, keys.Quit) {
 			return a, tea.Quit
 		}
+	case clearNoticeMsg:
+		// On n'efface que si aucun message plus récent n'est arrivé entre-temps
+		if msg.id == a.session.noticeID {
+			a.session.notice = ""
+		}
+		return a, nil
 	}
 
+	s := a.session
+	before := s.noticeID
 	next, cmd := a.screen.Update(msg)
 
 	// Nouvel écran : on l'initialise
 	if next != a.screen {
 		a.screen = next
 		cmd = tea.Batch(cmd, next.Init())
+	}
+
+	// Nouveau message : on programme son effacement
+	if s.noticeID != before && s.notice != "" {
+		duration := infoDuration
+		if s.noticeErr {
+			duration = errorDuration
+		}
+		id := s.noticeID
+		clear := tea.Tick(duration, func(time.Time) tea.Msg { return clearNoticeMsg{id: id} })
+		cmd = tea.Batch(cmd, clear)
 	}
 	return a, cmd
 }
@@ -117,10 +151,9 @@ func (a *App) View() tea.View {
 		logo = lipgloss.PlaceHorizontal(width, lipgloss.Center, "\n"+Logo()) + "\n"
 	}
 
-	// Panneau et message centrés dans l'espace restant (au-dessus de la barre d'état)
-	content := lipgloss.JoinVertical(lipgloss.Center, a.screen.View(), a.noticeView())
+	// Écran centré dans l'espace restant (au-dessus de la barre d'état)
 	free := max(height-2-lipgloss.Height(logo)+1, 0)
-	body := lipgloss.Place(width, free, lipgloss.Center, lipgloss.Center, content)
+	body := lipgloss.Place(width, free, lipgloss.Center, lipgloss.Center, a.screen.View())
 
 	// Barre d'état collée en bas
 	view := tea.NewView(logo + body + "\n" + a.statusBar())
@@ -129,18 +162,13 @@ func (a *App) View() tea.View {
 	return view
 }
 
-// noticeView affiche le dernier message (succès ou erreur) sous le panneau.
-func (a *App) noticeView() string {
-	line := lipgloss.NewStyle().Width(panelWidth).PaddingLeft(1)
-
-	switch {
-	case a.session.notice == "":
-		return line.Render("")
-	case a.session.noticeErr:
-		return line.Render(errorStyle.Render("✗ " + a.session.notice))
-	default:
-		return line.Render(accentStyle.Render("› " + a.session.notice + "_"))
+// noticeView affiche le message en cours : vert si succès, rouge si erreur.
+// MaxWidth coupe un message trop long pour la barre d'état.
+func (a *App) noticeView(width int) string {
+	if a.session.noticeErr {
+		return errorStyle.MaxWidth(width).Render("✗ " + a.session.notice)
 	}
+	return accentStyle.MaxWidth(width).Render("› " + a.session.notice + "_")
 }
 
 // statusBar affiche le compte connecté à gauche et les raccourcis à droite.
@@ -168,6 +196,11 @@ func (a *App) statusBar() string {
 		}
 		a.help.SetWidth(a.session.width - 4 - lipgloss.Width(user))
 		shortcuts = a.help.ShortHelpView(km.ShortHelp())
+	}
+
+	// Un message récent prend la place des raccourcis
+	if a.session.notice != "" {
+		shortcuts = a.noticeView(a.session.width - 4 - lipgloss.Width(user))
 	}
 
 	// Espace pour coller les raccourcis à droite

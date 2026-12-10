@@ -100,7 +100,6 @@ func (c *cartScreen) Update(msg tea.Msg) (screen, tea.Cmd) {
 		case key.Matches(msg, keys.Remove):
 			return nil, c.setQuantity(item, 0)
 		case key.Matches(msg, keys.Pay):
-			c.session.notice = ""
 			return paymentScreen(c.session, c.cart.TotalTTCCents), nil
 		}
 	}

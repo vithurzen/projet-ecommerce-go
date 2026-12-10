@@ -112,7 +112,6 @@ func (t *tabsScreen) Update(msg tea.Msg) (screen, tea.Cmd) {
 // show affiche un autre onglet.
 func (t *tabsScreen) show(index int) (screen, tea.Cmd) {
 	t.active = index
-	t.session.notice = ""
 	return t, nil
 }
 
@@ -142,7 +141,7 @@ func (t *tabsScreen) View() string {
 	}
 
 	// Lignes de tableau qui tiennent en hauteur
-	free := s.height - 15
+	free := s.height - 14
 	if s.showLogo() {
 		free -= 6
 	}
