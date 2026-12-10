@@ -135,6 +135,7 @@ func formTheme(isDark bool) *huh.Styles {
 	// Champs inactifs : même style, en plus discret
 	t.Blurred = t.Focused
 	t.Blurred.Base = t.Focused.Base.BorderStyle(lipgloss.HiddenBorder())
+	t.Blurred.Card = t.Blurred.Base.Foreground(colorText) // une note n'est jamais active : pas de barre
 	t.Blurred.Title = t.Focused.Title.Foreground(colorMuted).Bold(false)
 	t.Blurred.SelectSelector = lipgloss.NewStyle().SetString("  ")
 	t.Blurred.TextInput.Prompt = t.Focused.TextInput.Prompt.Foreground(colorBorder)

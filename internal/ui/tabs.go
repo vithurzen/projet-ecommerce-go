@@ -50,7 +50,7 @@ const (
 func mainScreen(s *session) screen {
 	tabs := []tab{newCatalogScreen(s), newCartScreen(s), newOrdersScreen(s)}
 	if s.admin {
-		tabs = []tab{newUsersScreen(s)}
+		tabs = []tab{newUsersScreen(s), newCatalogScreen(s)}
 	}
 	s.main = &tabsScreen{session: s, tabs: tabs}
 	return s.main
