@@ -31,11 +31,12 @@ const (
 
 // Styles partagés par tous les écrans.
 var (
-	textStyle   = lipgloss.NewStyle().Foreground(colorText)
-	mutedStyle  = lipgloss.NewStyle().Foreground(colorMuted)
-	borderStyle = lipgloss.NewStyle().Foreground(colorBorder)
-	accentStyle = lipgloss.NewStyle().Foreground(colorAccent)
-	errorStyle  = lipgloss.NewStyle().Foreground(colorError)
+	textStyle    = lipgloss.NewStyle().Foreground(colorText)
+	mutedStyle   = lipgloss.NewStyle().Foreground(colorMuted)
+	borderStyle  = lipgloss.NewStyle().Foreground(colorBorder)
+	accentStyle  = lipgloss.NewStyle().Foreground(colorAccent)
+	errorStyle   = lipgloss.NewStyle().Foreground(colorError)
+	warningStyle = lipgloss.NewStyle().Foreground(colorWarning)
 
 	// Titre intégré dans la bordure du panneau
 	panelTitleStyle = lipgloss.NewStyle().Foreground(colorAccent).Bold(true)

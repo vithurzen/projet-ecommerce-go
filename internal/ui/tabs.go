@@ -46,15 +46,13 @@ const (
 	ordersTab
 )
 
-// mainScreen crée l'écran affiché après la connexion.
+// mainScreen crée l'écran affiché après la connexion : les onglets client ou administrateur.
 func mainScreen(s *session) screen {
+	tabs := []tab{newCatalogScreen(s), newCartScreen(s), newOrdersScreen(s)}
 	if s.admin {
-		return homeScreen(s)
+		tabs = []tab{newUsersScreen(s)}
 	}
-	s.main = &tabsScreen{
-		session: s,
-		tabs:    []tab{newCatalogScreen(s), newCartScreen(s), newOrdersScreen(s)},
-	}
+	s.main = &tabsScreen{session: s, tabs: tabs}
 	return s.main
 }
 
