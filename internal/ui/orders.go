@@ -6,8 +6,8 @@ import (
 	"strings"
 
 	"charm.land/bubbles/v2/spinner"
-	"charm.land/bubbles/v2/table"
 	tea "charm.land/bubbletea/v2"
+	"charm.land/lipgloss/v2"
 
 	"ecommerce-go/internal/ui/api"
 )
@@ -22,19 +22,23 @@ type ordersMsg struct {
 type ordersScreen struct {
 	session *session
 	orders  []api.Order
-	table   table.Model
+	grid    *grid
 	loading bool
 	spinner spinner.Model
 }
 
 func newOrdersScreen(s *session) *ordersScreen {
-	columns := []table.Column{
-		{Title: "RÉFÉRENCE", Width: 10},
-		{Title: "DATE", Width: 16},
-		{Title: "STATUT", Width: 14},
-		{Title: alignRight("TOTAL TTC", 12), Width: 12},
-	}
-	return &ordersScreen{session: s, table: newTable(columns), spinner: newSpinner()}
+	o := &ordersScreen{session: s, spinner: newSpinner()}
+	o.grid = newGrid(
+		column{title: "RÉFÉRENCE", width: 10, style: accentRow},
+		column{title: "DATE", width: 16, style: mutedRow},
+		// Chaque statut a sa couleur
+		column{title: "STATUT", width: 14, style: func(row int) lipgloss.Style {
+			return statusStyle(o.orders[row].Status)
+		}},
+		column{title: "TOTAL TTC", width: 12, right: true},
+	)
+	return o
 }
 
 func (o *ordersScreen) Title() string {
@@ -73,27 +77,29 @@ func (o *ordersScreen) Update(msg tea.Msg) (screen, tea.Cmd) {
 	case tea.KeyPressMsg:
 		if msg.String() == "enter" && len(o.orders) > 0 {
 			o.session.notice = ""
-			return newOrderScreen(o.session, o.orders[o.table.Cursor()]), nil
+			return newOrderScreen(o.session, o.orders[o.grid.cursor]), nil
 		}
 	}
 
-	var cmd tea.Cmd
-	o.table, cmd = o.table.Update(msg)
-	return o, cmd
+	// Flèches : déplacement dans le tableau
+	if key, ok := msg.(tea.KeyPressMsg); ok {
+		o.grid.handleKey(key.String())
+	}
+	return o, nil
 }
 
 // showOrders remplit le tableau (les commandes arrivent de la plus récente à la plus ancienne).
 func (o *ordersScreen) showOrders() {
-	rows := make([]table.Row, len(o.orders))
+	rows := make([][]string, len(o.orders))
 	for i, order := range o.orders {
-		rows[i] = table.Row{
+		rows[i] = []string{
 			order.Reference,
 			shortDate(order.CreatedAt),
-			"[" + statusLabels[order.Status] + "]",
-			alignRight(Euros(order.TotalTTC), 12),
+			statusLabel(order.Status),
+			Euros(order.TotalTTC),
 		}
 	}
-	setRows(&o.table, rows)
+	o.grid.setRows(rows)
 }
 
 func (o *ordersScreen) View() string {
@@ -104,7 +110,7 @@ func (o *ordersScreen) View() string {
 	}
 
 	hints := shortcut("↑↓", "naviguer") + "   " + shortcut("entrée", "détail")
-	content := textStyle.Render(o.table.View()) + mark + "\n\n" + hints
+	content := o.grid.View() + mark + "\n\n" + hints
 	return content
 }
 

@@ -5,7 +5,6 @@ import (
 	"strings"
 
 	"charm.land/bubbles/v2/spinner"
-	"charm.land/bubbles/v2/table"
 	"charm.land/huh/v2"
 	"charm.land/lipgloss/v2"
 )
@@ -137,33 +136,6 @@ func formTheme(isDark bool) *huh.Styles {
 	return t
 }
 
-// newTable crée un tableau Bubbles vide aux couleurs du thème.
-func newTable(columns []table.Column) table.Model {
-	styles := table.DefaultStyles()
-	styles.Header = styles.Header.
-		Foreground(colorMuted).
-		BorderStyle(lipgloss.NormalBorder()).
-		BorderBottom(true).
-		BorderForeground(colorBorder)
-	styles.Selected = lipgloss.NewStyle().
-		Foreground(colorAccent).
-		Background(colorSelected).
-		Bold(true)
-
-	return table.New(
-		table.WithColumns(columns),
-		table.WithStyles(styles),
-		table.WithWidth(tableWidth),
-		table.WithFocused(true),
-	)
-}
-
-// setRows remplit un tableau et adapte sa hauteur (10 lignes au plus).
-func setRows(t *table.Model, rows []table.Row) {
-	t.SetRows(rows)
-	t.SetHeight(min(len(rows), 10) + 2) // +2 pour l'en-tête et sa bordure
-}
-
 // newSpinner crée le spinner affiché pendant les appels HTTP.
 func newSpinner() spinner.Model {
 	return spinner.New(spinner.WithSpinner(spinner.MiniDot), spinner.WithStyle(accentStyle))
@@ -188,24 +160,31 @@ var statusLabels = map[string]string{
 	"cancelled": "ANNULÉ",
 }
 
-// StatusBadge affiche un statut en couleur : [PAYÉ]
-func StatusBadge(status string) string {
+// statusStyle donne la couleur d'un statut de commande.
+func statusStyle(status string) lipgloss.Style {
+	switch status {
+	case "pending":
+		return lipgloss.NewStyle().Foreground(colorWarning)
+	case "paid":
+		return accentStyle
+	case "shipping":
+		return lipgloss.NewStyle().Foreground(colorAccentDim)
+	case "cancelled":
+		return errorStyle
+	}
+	return textStyle
+}
+
+// statusLabel donne le libellé d'un statut : [PAYÉ]
+func statusLabel(status string) string {
 	label, ok := statusLabels[status]
 	if !ok {
 		label = strings.ToUpper(status)
 	}
+	return "[" + label + "]"
+}
 
-	style := textStyle
-	switch status {
-	case "pending":
-		style = lipgloss.NewStyle().Foreground(colorWarning)
-	case "paid":
-		style = accentStyle
-	case "shipping":
-		style = lipgloss.NewStyle().Foreground(colorAccentDim)
-	case "cancelled":
-		style = errorStyle
-	}
-
-	return style.Bold(true).Render("[" + label + "]")
+// StatusBadge affiche un statut en couleur : [PAYÉ]
+func StatusBadge(status string) string {
+	return statusStyle(status).Bold(true).Render(statusLabel(status))
 }

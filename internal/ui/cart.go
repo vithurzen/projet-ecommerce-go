@@ -5,7 +5,6 @@ import (
 	"strconv"
 
 	"charm.land/bubbles/v2/spinner"
-	"charm.land/bubbles/v2/table"
 	tea "charm.land/bubbletea/v2"
 
 	"ecommerce-go/internal/ui/api"
@@ -28,20 +27,20 @@ func loadCart(s *session, info string) tea.Msg {
 type cartScreen struct {
 	session *session
 	cart    api.Cart
-	table   table.Model
+	grid    *grid
 	loading bool
 	spinner spinner.Model
 }
 
 func newCartScreen(s *session) *cartScreen {
-	columns := []table.Column{
-		{Title: "RÉFÉRENCE", Width: 10},
-		{Title: "NOM", Width: 20},
-		{Title: alignRight("QTÉ", 4), Width: 4},
-		{Title: alignRight("P.U. TTC", 9), Width: 9},
-		{Title: alignRight("TOTAL", 9), Width: 9},
-	}
-	return &cartScreen{session: s, table: newTable(columns), spinner: newSpinner()}
+	grid := newGrid(
+		column{title: "RÉFÉRENCE", width: 10, style: accentRow},
+		column{title: "NOM", width: 19},
+		column{title: "QTÉ", width: 4, right: true},
+		column{title: "P.U. TTC", width: 9, right: true, style: mutedRow},
+		column{title: "TOTAL", width: 9, right: true},
+	)
+	return &cartScreen{session: s, grid: grid, spinner: newSpinner()}
 }
 
 // Title affiche le nombre d'articles : PANIER (3)
@@ -89,7 +88,7 @@ func (c *cartScreen) Update(msg tea.Msg) (screen, tea.Cmd) {
 		if c.loading || len(c.cart.Items) == 0 {
 			return c, nil
 		}
-		item := c.cart.Items[c.table.Cursor()]
+		item := c.cart.Items[c.grid.cursor]
 
 		switch msg.String() {
 		case "+":
@@ -104,9 +103,11 @@ func (c *cartScreen) Update(msg tea.Msg) (screen, tea.Cmd) {
 		}
 	}
 
-	var cmd tea.Cmd
-	c.table, cmd = c.table.Update(msg)
-	return c, cmd
+	// Flèches : déplacement dans le tableau
+	if key, ok := msg.(tea.KeyPressMsg); ok {
+		c.grid.handleKey(key.String())
+	}
+	return c, nil
 }
 
 // setQuantity change la quantité d'un article (0 = le retirer) puis recharge le panier.
@@ -132,18 +133,18 @@ func (c *cartScreen) setQuantity(item api.CartItem, quantity int64) tea.Cmd {
 
 // showItems remplit le tableau avec les articles du panier.
 func (c *cartScreen) showItems() {
-	rows := make([]table.Row, len(c.cart.Items))
+	rows := make([][]string, len(c.cart.Items))
 	for i, item := range c.cart.Items {
 		price := item.Product.PriceTTCCents
-		rows[i] = table.Row{
+		rows[i] = []string{
 			item.Product.Reference,
 			item.Product.Name,
-			alignRight(strconv.FormatInt(item.Quantity, 10), 4),
-			alignRight(Price(price), 9),
-			alignRight(Price(price*item.Quantity), 9),
+			strconv.FormatInt(item.Quantity, 10),
+			Price(price),
+			Price(price * item.Quantity),
 		}
 	}
-	setRows(&c.table, rows)
+	c.grid.setRows(rows)
 }
 
 func (c *cartScreen) View() string {
@@ -161,6 +162,6 @@ func (c *cartScreen) View() string {
 		shortcut("suppr", "retirer") + "   " +
 		shortcut("entrée", "payer "+Price(c.cart.TotalTTCCents))
 
-	content := reference + "\n\n" + textStyle.Render(c.table.View()) + "\n\n" + total + "\n\n" + hints
+	content := reference + "\n\n" + c.grid.View() + "\n\n" + total + "\n\n" + hints
 	return content
 }

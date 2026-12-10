@@ -7,7 +7,6 @@ import (
 	"strings"
 
 	"charm.land/bubbles/v2/spinner"
-	"charm.land/bubbles/v2/table"
 	tea "charm.land/bubbletea/v2"
 	"charm.land/huh/v2"
 
@@ -46,19 +45,19 @@ type catalogScreen struct {
 	session  *session
 	products []api.Product
 	filter   productFilter
-	table    table.Model
+	grid     *grid
 	loading  bool
 	spinner  spinner.Model
 }
 
 func newCatalogScreen(s *session) *catalogScreen {
-	columns := []table.Column{
-		{Title: "RÉFÉRENCE", Width: 10},
-		{Title: "NOM", Width: 22},
-		{Title: "CATÉGORIE", Width: 12},
-		{Title: alignRight("PRIX TTC", 10), Width: 10},
-	}
-	return &catalogScreen{session: s, table: newTable(columns), spinner: newSpinner()}
+	grid := newGrid(
+		column{title: "RÉFÉRENCE", width: 10, style: accentRow},
+		column{title: "NOM", width: 21},
+		column{title: "CATÉGORIE", width: 12, style: mutedRow},
+		column{title: "PRIX TTC", width: 10, right: true},
+	)
+	return &catalogScreen{session: s, grid: grid, spinner: newSpinner()}
 }
 
 func (c *catalogScreen) Title() string {
@@ -109,23 +108,25 @@ func (c *catalogScreen) Update(msg tea.Msg) (screen, tea.Cmd) {
 			}
 		case "enter":
 			if len(c.products) > 0 {
-				return c, addToCart(c.session, c.products[c.table.Cursor()])
+				return c, addToCart(c.session, c.products[c.grid.cursor])
 			}
 		}
 	}
 
-	var cmd tea.Cmd
-	c.table, cmd = c.table.Update(msg)
-	return c, cmd
+	// Flèches : déplacement dans le tableau
+	if key, ok := msg.(tea.KeyPressMsg); ok {
+		c.grid.handleKey(key.String())
+	}
+	return c, nil
 }
 
 // showProducts remplit le tableau avec les produits chargés.
 func (c *catalogScreen) showProducts() {
-	rows := make([]table.Row, len(c.products))
+	rows := make([][]string, len(c.products))
 	for i, p := range c.products {
-		rows[i] = table.Row{p.Reference, p.Name, p.Category, alignRight(Price(p.PriceTTCCents), 10)}
+		rows[i] = []string{p.Reference, p.Name, p.Category, Price(p.PriceTTCCents)}
 	}
-	setRows(&c.table, rows)
+	c.grid.setRows(rows)
 }
 
 func (c *catalogScreen) View() string {
@@ -145,11 +146,11 @@ func (c *catalogScreen) View() string {
 		return header + "\n\n" + mutedStyle.Render("aucun produit") + "\n\n" + hints
 	}
 
-	selected := c.products[c.table.Cursor()]
+	selected := c.products[c.grid.cursor]
 	description := mutedStyle.Width(tableWidth).Render(selected.Description)
 	hints = shortcut("↑↓", "naviguer") + "   " + shortcut("entrée", "ajouter au panier") + "   " + hints
 
-	content := header + "\n\n" + textStyle.Render(c.table.View()) + "\n\n" + description + "\n\n" + hints
+	content := header + "\n\n" + c.grid.View() + "\n\n" + description + "\n\n" + hints
 	return content
 }
 
