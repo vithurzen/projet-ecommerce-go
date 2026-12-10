@@ -267,12 +267,13 @@ func (t *tabsScreen) tabBar(width int) string {
 }
 
 // tabLabel dessine le titre d'un onglet : 2 PANIER (3)
+// Onglet actif : surligné. Autres onglets : le chiffre (la touche) en vert, comme dans l'aide.
 func (t *tabsScreen) tabLabel(i int) string {
-	label := fmt.Sprintf("%d %s", i+1, t.tabs[i].Title())
+	number := fmt.Sprint(i + 1)
 	if i == t.active {
-		return activeTabStyle.Render(label)
+		return activeTabStyle.Render(number + " " + t.tabs[i].Title())
 	}
-	return tabStyle.Render(label)
+	return tabStyle.Render(keyStyle.Render(number) + " " + mutedStyle.Render(t.tabs[i].Title()))
 }
 
 // ShortHelp : raccourcis affichés dans la barre d'état (ceux de la fenêtre si elle est ouverte).
