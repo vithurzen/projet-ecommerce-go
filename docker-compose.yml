@@ -8,3 +8,15 @@ services:
         required: false
     volumes:
       - ./data:/app/data
+
+  ssh:
+    build: .
+    command: ["./ssh"]
+    ports:
+      - "23234:23234"
+    environment:
+      - API_URL=http://server:8080
+    volumes:
+      - ./data:/app/data
+    depends_on:
+      - server
