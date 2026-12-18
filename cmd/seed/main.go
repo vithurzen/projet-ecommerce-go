@@ -8,6 +8,8 @@ import (
 
 	"ecommerce-go/internal/database"
 	"ecommerce-go/internal/products"
+
+	"golang.org/x/crypto/bcrypt"
 )
 
 // Ce catalogue est partagé par toute l'équipe.
@@ -57,6 +59,49 @@ var catalogue = []products.Product{
 	},
 }
 
+// Compte administrateur de depart : sans lui, personne ne peut
+// utiliser l'application d'administration sur une base vierge.
+// Les valeurs par defaut sont remplacables par ADMIN_EMAIL et ADMIN_PASSWORD.
+func seedAdmin(db *sql.DB) error {
+	email := os.Getenv("ADMIN_EMAIL")
+	if email == "" {
+		email = "admin@ecommerce.local"
+	}
+
+	password := os.Getenv("ADMIN_PASSWORD")
+	if password == "" {
+		password = "admin1234"
+	}
+
+	hash, err := bcrypt.GenerateFromPassword([]byte(password), bcrypt.DefaultCost)
+	if err != nil {
+		return err
+	}
+
+	// Le compte est cree confirme : il n'y a pas d'email a valider.
+	result, err := db.Exec(`
+		INSERT INTO users (email, password_hash, role, confirmed)
+		VALUES (?, ?, 'admin', 1)
+		ON CONFLICT(email) DO NOTHING
+	`, email, string(hash))
+	if err != nil {
+		return err
+	}
+
+	ajoutes, err := result.RowsAffected()
+	if err != nil {
+		return err
+	}
+
+	if ajoutes == 0 {
+		fmt.Printf("Administrateur deja present : %s\n", email)
+	} else {
+		fmt.Printf("Administrateur cree : %s / %s\n", email, password)
+	}
+
+	return nil
+}
+
 func main() {
 	if os.Getenv("APP_ENV") != "development" {
 		log.Fatal("seed reserve au developpement : utiliser APP_ENV=development")
@@ -74,6 +119,10 @@ func main() {
 	}
 	if err := products.InitSchema(db); err != nil {
 		log.Fatalf("schema produits : %v", err)
+	}
+
+	if err := seedAdmin(db); err != nil {
+		log.Fatalf("creation de l'administrateur : %v", err)
 	}
 
 	ajoutes, ignores := 0, 0

@@ -124,8 +124,6 @@ func forgotPasswordHandler(db *sql.DB) http.HandlerFunc {
 		}
 
 		resetRequestedResponse(w)
-
-		resetRequestedResponse(w)
 	}
 }
 
