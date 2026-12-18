@@ -65,23 +65,25 @@ var (
 	activeTabStyle = tabStyle.Foreground(colorBackground).Background(colorAccentDim).Bold(true)
 )
 
-const logo = `  ▄▄█████▄▄
- ███████████
- ██   █   ██
-  ▀███▄███▀
-   █▀█▀█▀█`
+const logo = ` ▄▄█████▄▄
+███████████
+██   █   ██
+ ▀███▄███▀
+  █▀█▀█▀█`
 
 // Logo affiche la tête de mort avec un dégradé vert, du néon au sombre.
 func Logo() string {
 	lines := strings.Split(logo, "\n")
 	colors := lipgloss.Blend1D(len(lines), colorAccent, colorAccentDim)
+	width := lipgloss.Width(logo)
 
+	// Toutes les lignes ont la même largeur : le dessin reste intact une fois centré
 	for i, line := range lines {
+		line += strings.Repeat(" ", width-lipgloss.Width(line))
 		lines[i] = lipgloss.NewStyle().Foreground(colors[i]).Bold(true).Render(line)
 	}
 
-	// Render donne la même largeur à toutes les lignes, pour bien centrer le logo
-	return lipgloss.NewStyle().Render(strings.Join(lines, "\n"))
+	return strings.Join(lines, "\n")
 }
 
 // Panel encadre un formulaire avec son titre dans la bordure :

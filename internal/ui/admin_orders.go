@@ -28,7 +28,9 @@ type adminOrdersMsg struct {
 // adminOrdersScreen est l'onglet administrateur de toutes les commandes.
 type adminOrdersScreen struct {
 	session  *session
-	orders   []api.Order
+	all      []api.Order
+	orders   []api.Order // commandes affichées (après la recherche)
+	search   string
 	users    []api.User
 	products []api.Product
 	grid     *grid
@@ -79,7 +81,7 @@ func (o *adminOrdersScreen) Update(msg tea.Msg) (screen, tea.Cmd) {
 		if msg.err != nil {
 			return o.session.fail(msg.err, nil), nil
 		}
-		o.orders, o.users, o.products = msg.orders, msg.users, msg.products
+		o.all, o.users, o.products = msg.orders, msg.users, msg.products
 		o.showOrders()
 
 	case spinner.TickMsg:
@@ -94,6 +96,12 @@ func (o *adminOrdersScreen) Update(msg tea.Msg) (screen, tea.Cmd) {
 		case o.loading:
 		case key.Matches(msg, keys.New):
 			return createOrderScreen(o.session, o.users, o.products), nil
+		case key.Matches(msg, keys.Search):
+			return textSearchScreen(o.session, &o.search), nil
+		case key.Matches(msg, keys.ClearFilter) && o.search != "":
+			o.search = ""
+			o.showOrders()
+			return nil, nil
 		case key.Matches(msg, keys.ChangeStatus) && len(o.orders) > 0:
 			return statusScreen(o.session, o.orders[o.grid.cursor]), nil
 		}
@@ -108,14 +116,25 @@ func (o *adminOrdersScreen) Grid() *grid {
 
 // Keys : raccourcis de l'onglet pour l'aide.
 func (o *adminOrdersScreen) Keys() []key.Binding {
-	if len(o.orders) == 0 {
-		return []key.Binding{keys.New}
+	bindings := []key.Binding{keys.New, keys.Search}
+	if o.search != "" {
+		bindings = append(bindings, keys.ClearFilter)
 	}
-	return []key.Binding{keys.ChangeStatus, keys.New}
+	if len(o.orders) == 0 {
+		return bindings
+	}
+	return append([]key.Binding{keys.ChangeStatus}, bindings...)
 }
 
-// showOrders remplit le tableau.
+// showOrders remplit le tableau avec les commandes qui correspondent à la recherche.
 func (o *adminOrdersScreen) showOrders() {
+	o.orders = []api.Order{}
+	for _, order := range o.all {
+		if matches(o.search, order.Reference, o.email(order.UserID), statusLabel(order.Status), shortDate(order.CreatedAt)) {
+			o.orders = append(o.orders, order)
+		}
+	}
+
 	rows := make([][]string, len(o.orders))
 	for i, order := range o.orders {
 		rows[i] = []string{
@@ -140,11 +159,11 @@ func (o *adminOrdersScreen) email(userID int64) string {
 }
 
 func (o *adminOrdersScreen) Content(width, rows int) string {
-	mark := loadingMark(o.loading, o.spinner.View())
+	header := filterHeader(o.search, "toutes les commandes") + loadingMark(o.loading, o.spinner.View())
 	if len(o.orders) == 0 {
-		return mutedStyle.Render("aucune commande") + mark
+		return header + "\n\n" + mutedStyle.Render("aucune commande")
 	}
-	return o.grid.View(width, rows) + mark
+	return header + "\n\n" + o.grid.View(width, rows)
 }
 
 // Detail affiche le client puis le détail de la commande sélectionnée.
