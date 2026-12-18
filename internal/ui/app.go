@@ -12,6 +12,9 @@ import (
 	"ecommerce-go/internal/ui/api"
 )
 
+// Nom écrit avec les lettres gothiques Unicode (Fraktur) : aucune police à installer.
+const appName = "𝕯𝖆𝖗𝖐𝕮𝖆𝖗𝖙 𝕺𝖋 𝕯𝖊𝖆𝖙𝖍"
+
 // screen est un écran de l'application (connexion, panier...).
 type screen interface {
 	Init() tea.Cmd
@@ -150,7 +153,11 @@ func (a *App) View() tea.View {
 	// Logo fixe en haut de l'écran (caché si le terminal est trop petit)
 	logo := ""
 	if a.session.showLogo() {
-		logo = lipgloss.PlaceHorizontal(width, lipgloss.Center, "\n"+Logo()) + "\n"
+		brand := Logo()
+		if a.session.me.ID == 0 {
+			brand = lipgloss.JoinVertical(lipgloss.Center, Logo(), "", panelTitleStyle.Render(appName))
+		}
+		logo = lipgloss.PlaceHorizontal(width, lipgloss.Center, "\n"+brand) + "\n"
 	}
 
 	// Écran centré dans l'espace restant (au-dessus de la barre d'état).
@@ -225,6 +232,16 @@ func (a *App) statusBar() string {
 	gap := max(a.session.width-2-lipgloss.Width(user)-lipgloss.Width(shortcuts), 2)
 
 	separator := borderStyle.Render(strings.Repeat("─", a.session.width))
+
+	if a.session.me.ID != 0 {
+		name := panelTitleStyle.Render(appName)
+		left := (gap - lipgloss.Width(name)) / 2
+		right := gap - lipgloss.Width(name) - left
+		if left >= 2 && right >= 2 {
+			return separator + "\n " + user + strings.Repeat(" ", left) + name + strings.Repeat(" ", right) + shortcuts
+		}
+	}
+
 	return separator + "\n " + user + strings.Repeat(" ", gap) + shortcuts
 }
 

@@ -22,7 +22,9 @@ type usersMsg struct {
 // usersScreen est l'onglet administrateur de gestion des utilisateurs.
 type usersScreen struct {
 	session *session
-	users   []api.User
+	all     []api.User
+	users   []api.User // utilisateurs affichés (après la recherche)
+	search  string
 	grid    *grid
 	loading bool
 	spinner spinner.Model
@@ -72,7 +74,7 @@ func (u *usersScreen) Update(msg tea.Msg) (screen, tea.Cmd) {
 		if msg.err != nil {
 			return u.session.fail(msg.err, nil), nil
 		}
-		u.users = msg.list
+		u.all = msg.list
 		u.showUsers()
 
 	case spinner.TickMsg:
@@ -91,8 +93,15 @@ func (u *usersScreen) Update(msg tea.Msg) (screen, tea.Cmd) {
 // handleKey ouvre la fenêtre de l'action demandée.
 func (u *usersScreen) handleKey(msg tea.KeyPressMsg) (screen, tea.Cmd) {
 	s := u.session
-	if key.Matches(msg, keys.New) {
+	switch {
+	case key.Matches(msg, keys.New):
 		return createUserScreen(s), nil
+	case key.Matches(msg, keys.Search):
+		return textSearchScreen(s, &u.search), nil
+	case key.Matches(msg, keys.ClearFilter) && u.search != "":
+		u.search = ""
+		u.showUsers()
+		return nil, nil
 	}
 	if len(u.users) == 0 || u.loading {
 		return nil, nil
@@ -119,18 +128,29 @@ func (u *usersScreen) Grid() *grid {
 
 // Keys : raccourcis de l'onglet pour l'aide.
 func (u *usersScreen) Keys() []key.Binding {
-	if len(u.users) == 0 {
-		return []key.Binding{keys.New}
+	bindings := []key.Binding{keys.New, keys.Search}
+	if u.search != "" {
+		bindings = append(bindings, keys.ClearFilter)
 	}
-	bindings := []key.Binding{keys.New, keys.Edit}
+	if len(u.users) == 0 {
+		return bindings
+	}
+	bindings = append(bindings, keys.Edit)
 	if !u.users[u.grid.cursor].Confirmed {
 		bindings = append(bindings, keys.ConfirmUser)
 	}
 	return append(bindings, keys.Delete)
 }
 
-// showUsers remplit le tableau.
+// showUsers remplit le tableau avec les utilisateurs qui correspondent à la recherche.
 func (u *usersScreen) showUsers() {
+	u.users = []api.User{}
+	for _, user := range u.all {
+		if matches(u.search, fmt.Sprint(user.ID), user.Email, user.Role, accountLabel(user.Confirmed)) {
+			u.users = append(u.users, user)
+		}
+	}
+
 	rows := make([][]string, len(u.users))
 	for i, user := range u.users {
 		rows[i] = []string{
@@ -144,11 +164,11 @@ func (u *usersScreen) showUsers() {
 }
 
 func (u *usersScreen) Content(width, rows int) string {
-	mark := loadingMark(u.loading, u.spinner.View())
+	header := filterHeader(u.search, "tous les utilisateurs") + loadingMark(u.loading, u.spinner.View())
 	if len(u.users) == 0 {
-		return mutedStyle.Render("aucun utilisateur") + mark
+		return header + "\n\n" + mutedStyle.Render("aucun utilisateur")
 	}
-	return u.grid.View(width, rows) + mark
+	return header + "\n\n" + u.grid.View(width, rows)
 }
 
 // Detail affiche l'utilisateur sélectionné.

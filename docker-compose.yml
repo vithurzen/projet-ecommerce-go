@@ -1,6 +1,9 @@
 services:
   server:
     build: .
+    command: ["sh", "-c", "./seed && ./server"]
+    environment:
+      - APP_ENV=development
     ports:
       - "8080:8080"
     env_file:
