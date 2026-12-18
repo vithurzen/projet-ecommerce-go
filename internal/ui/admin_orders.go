@@ -1,7 +1,9 @@
 package ui
 
 import (
+	"errors"
 	"fmt"
+	"slices"
 	"strconv"
 	"strings"
 
@@ -190,18 +192,16 @@ func statusScreen(s *session, order api.Order) screen {
 	return modalForm(s, order.Reference, build, action)
 }
 
-// createOrderScreen : fenêtre de création d'une commande (statut « en attente »)
-// pour un utilisateur : un produit et sa quantité.
+// createOrderScreen : première fenêtre de création d'une commande.
+// L'administrateur choisit le client et un ou plusieurs produits ;
+// les quantités sont demandées sur l'écran suivant.
 func createOrderScreen(s *session, users []api.User, products []api.Product) screen {
-	// Par défaut : le premier client et le premier produit
-	var userID, productID int64
+	// Par défaut : le premier client et aucun produit
+	var userID int64
 	if len(users) > 0 {
 		userID = users[0].ID
 	}
-	if len(products) > 0 {
-		productID = products[0].ID
-	}
-	quantity := "1"
+	var chosenIDs []int64
 
 	build := func() *huh.Form {
 		var userOptions []huh.Option[int64]
@@ -216,19 +216,62 @@ func createOrderScreen(s *session, users []api.User, products []api.Product) scr
 
 		return huh.NewForm(huh.NewGroup(
 			huh.NewSelect[int64]().Title("Client").Options(userOptions...).Value(&userID).Height(6),
-			huh.NewSelect[int64]().Title("Produit").Options(productOptions...).Value(&productID).Height(6),
-			huh.NewInput().Title("Quantité").Value(&quantity).Validate(validQuantity),
+			huh.NewMultiSelect[int64]().Title("Produits").Description("espace pour cocher").
+				Options(productOptions...).Value(&chosenIDs).Height(6).
+				Validate(func(ids []int64) error {
+					if len(ids) == 0 {
+						return errors.New("choisir au moins un produit")
+					}
+					return nil
+				}),
 		))
 	}
 
 	action := func() result {
-		q, _ := strconv.Atoi(strings.TrimSpace(quantity)) // déjà vérifiée par le formulaire
-		order, err := s.client.CreateOrder(userID, []api.OrderLine{{ProductID: productID, Quantity: q}})
+		// On garde les produits cochés, dans l'ordre du catalogue
+		chosen := []api.Product{}
+		for _, p := range products {
+			if slices.Contains(chosenIDs, p.ID) {
+				chosen = append(chosen, p)
+			}
+		}
+		return result{next: orderQuantitiesScreen(s, userID, chosen)}
+	}
+
+	return modalForm(s, "nouvelle commande", build, action)
+}
+
+// orderQuantitiesScreen : seconde fenêtre, une quantité par produit choisi.
+func orderQuantitiesScreen(s *session, userID int64, chosen []api.Product) screen {
+	quantities := make([]string, len(chosen))
+	for i := range quantities {
+		quantities[i] = "1"
+	}
+
+	build := func() *huh.Form {
+		fields := []huh.Field{}
+		for i, p := range chosen {
+			fields = append(fields, huh.NewInput().
+				Title("Quantité · "+p.Name).
+				Value(&quantities[i]).
+				Validate(validQuantity))
+		}
+		return huh.NewForm(huh.NewGroup(fields...))
+	}
+
+	action := func() result {
+		lines := []api.OrderLine{}
+		for i, p := range chosen {
+			q, _ := strconv.Atoi(strings.TrimSpace(quantities[i])) // déjà vérifiée par le formulaire
+			lines = append(lines, api.OrderLine{ProductID: p.ID, Quantity: q})
+		}
+
+		order, err := s.client.CreateOrder(userID, lines)
 		if err != nil {
 			return result{err: err}
 		}
 		return result{next: s.main, info: "commande créée · " + order.Reference}
 	}
 
-	return modalForm(s, "nouvelle commande", build, action)
+	return modalForm(s, "quantités", build, action)
 }

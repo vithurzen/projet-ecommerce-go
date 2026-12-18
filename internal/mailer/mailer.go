@@ -3,6 +3,7 @@ package mailer
 import (
 	"errors"
 	"fmt"
+	"log"
 	"net"
 	"net/mail"
 	"net/smtp"
@@ -30,6 +31,14 @@ func send(to, subject, body string, withAppCopy bool) error {
 
 	if host == "" || port == "" ||
 		username == "" || password == "" || from == "" {
+
+		// En developpement, on affiche le message dans les logs
+		// au lieu de l'envoyer : le code reste lisible sans SMTP.
+		if os.Getenv("APP_ENV") == "development" {
+			log.Printf("[email de developpement] pour %s\nSujet : %s\n%s", to, subject, body)
+			return nil
+		}
+
 		return errors.New("configuration SMTP incomplete")
 	}
 
